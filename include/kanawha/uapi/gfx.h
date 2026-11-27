@@ -54,12 +54,17 @@ struct gfx_layout
 {
     unsigned long format; // GFX_FORMAT_*
     unsigned long order;  // GFX_ORDER_*
+
     unsigned long width;  // in pixels
     unsigned long height; // in pixels
-    unsigned long offset; // Offset before the first pixel in this layer (byte
-                          // or bit depending on format)
-    unsigned long stride; // Stride between pixels (1 for single (byte or bit
-                          // depending on format) pixels)
+
+    unsigned long offset; // Offset before the first pixel
+                          // in this layer.
+                          // (byte or bit depending on format)
+
+    unsigned long stride; // Stride between pixels
+                          // (1 for a single (byte/bit) per pixel)
+                          // (byte or bit depending on format)
 };
 
 #endif
