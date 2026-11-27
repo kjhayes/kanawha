@@ -541,6 +541,32 @@ pipe_fs_buffer_node_unload_page(struct fs_node *node,
                                 void __phys *addr)
 {
     int res;
+
+    struct pipe_fs_node *pipe = node->backing.priv_state;
+    DEBUG_ASSERT(KERNEL_ADDR(pipe));
+
+    struct pipe_fs_buffer *buffer;
+    buffer = pipe_fs_node_as_buffer(pipe);
+    DEBUG_ASSERT(KERNEL_ADDR(buffer));
+
+    irq_lock_acquire(&buffer->page_tree_lock);
+
+    struct pipe_page *pg;
+    struct ptree_node *pnode = ptree_remove(&buffer->page_tree, pfn);
+    if(pnode == NULL) {
+        irq_lock_release(&buffer->page_tree_lock);
+        return -ENXIO;
+    }
+
+    pg = container_of(pnode, struct pipe_page, ptree_node);
+    DEBUG_ASSERT(addr == pg->addr);
+
+    // We just lose the data, "pipe pages are ephemeral"
+    page_free(VMEM_MIN_PAGE_ORDER, pg->addr);
+    kfree(pg);
+
+    irq_lock_release(&buffer->page_tree_lock);
+
     return 0;
 }
 
