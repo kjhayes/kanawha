@@ -30,6 +30,10 @@ syscall_mmap(fd_t file,
 {
     int res;
 
+    if(size <= 0) {
+        return -EINVAL;
+    }
+
     struct process *process = current_process();
 
     void __user *requested;

@@ -18,7 +18,7 @@
 #include <kanawha/proc/procfs.h>
 #endif
 
-#define PROCESS_LOWMEM_SIZE (1ULL << 32)
+#define PROCESS_LOWMEM_SIZE (1ULL << 39)
 
 #define PROCESS_FLAG_INIT (1ULL << 0)
 

@@ -2,7 +2,8 @@
 #include <elk-libc-internal/size_t.h>
 #include <kanawha/types.h>
 
-static void *
+__attribute__((always_inline))
+static inline void *
 __memcpy_bytewise(
         void *restrict s1, const void *restrict s2, size_t n)
 {

@@ -3,6 +3,8 @@
 #include "util.h"
 
 #include <kfb/kfb.h>
+#include <paint/canvas.h>
+#include <paint/matte.h>
 #include <semaphore.h>
 #include <unistd.h>
 #include <stdlib.h>
@@ -13,10 +15,7 @@ struct display
 {
     char *path;
 
-    struct kfb_framebuffer *fb;
-
-    int mode;
-    struct fb_mode_info *mode_info;
+    struct kfb *fb;
 
     list_node_t list_node;
 };
@@ -44,7 +43,7 @@ display_deinit(void)
         struct display *disp;
         disp = container_of(iter, struct display, list_node);
 
-        kfb_close_framebuffer(disp->fb);
+        kfb_close(disp->fb);
         free(disp);
     }
 
@@ -52,7 +51,7 @@ display_deinit(void)
 }
 
 int
-add_display(const char *path, int mode)
+add_display(const char *path)
 {
     int res;
 
@@ -69,38 +68,21 @@ add_display(const char *path, int mode)
         return -ENOMEM;
     }
 
-    disp->fb = kfb_open_framebuffer(path);
+    disp->fb = kfb_open(path);
     if(disp->fb == NULL) {
         free(disp->path);
         free(disp);
         return -ENXIO;
     }
 
-    disp->mode = mode;
-    disp->mode_info =
-        kfb_load_mode_info(
-                disp->fb,
-                disp->mode);
-    if(disp->mode_info == NULL) {
-        kfb_close_framebuffer(disp->fb);
-        free(disp->path);
-        free(disp);
-        return res;
-    }
-    disp->mode = mode;
-    res = kfb_set_current_mode(
-            disp->fb, mode);
+    res = kfb_set_mode_highest_quality(disp->fb);
     if(res) {
-        kfb_unload_mode_info(
-                disp->fb,
-                disp->mode_info);
-        kfb_close_framebuffer(disp->fb);
+        kfb_close(disp->fb);
         free(disp->path);
         free(disp);
         return res;
     }
 
-    int num_layers = disp->mode_info->layer_count;
     while(sem_wait(&display_lock)) {}
     list_push_tail(&display_list, &disp->list_node);
     if(primary_display == NULL) {
@@ -110,7 +92,8 @@ add_display(const char *path, int mode)
     return 0;
 }
 
-int foreach_display(
+static inline int
+foreach_display(
         int(*callback)(struct display *disp, void *state),
         void *state)
 {
@@ -131,7 +114,7 @@ display_callback_flush(
         struct display *disp,
         void *state)
 {
-    return kfb_flush_framebuffer(disp->fb);
+    return kfb_flush(disp->fb);
 }
 
 int
@@ -140,6 +123,81 @@ display_flush_all(void)
     return foreach_display(
             display_callback_flush,
             NULL);
+}
+
+static int
+display_callback_clear(
+        struct display *disp,
+        void *state)
+{
+    struct paint_matte *matte = kfb_matte(disp->fb);
+    if(matte == NULL) {
+        return -EINVAL;
+    }
+    paint_matte_fill_rgba(matte, 0xFF, 0xFF, 0xFF, 0xFF);
+    kfb_flush(disp->fb);
+    return 0;
+}
+
+int
+display_clear_all(void)
+{
+    return foreach_display(
+            display_callback_clear,
+            NULL);
+}
+
+struct display_blit_matte_state {
+    struct paint_matte *matte;
+    unsigned long x;
+    unsigned long y;
+    unsigned long width;
+    unsigned long height;
+};
+
+static int
+display_callback_blit_matte(
+        struct display *disp,
+        void *vstate)
+{
+    struct display_blit_matte_state *state = vstate;
+    struct paint_matte *disp_matte = kfb_matte(disp->fb);
+    if(disp_matte == NULL) {
+        return -EINVAL;
+    }
+
+    struct paint_matte *matte = state->matte;
+
+    paint_matte_blit_scaled(
+            disp_matte,
+            matte,
+            state->x,
+            state->y,
+            state->width,
+            state->height);
+
+    kfb_flush(disp->fb);
+    return 0;
+}
+
+int
+display_blit_all(
+        struct paint_matte *matte,
+        unsigned long x,
+        unsigned long y,
+        unsigned long width,
+        unsigned long height)
+{
+    struct display_blit_matte_state state = {
+        .matte = matte,
+        .x = x,
+        .y = y,
+        .width = width,
+        .height = height,
+    };
+    return foreach_display(
+            display_callback_blit_matte,
+            &state);
 }
 
 int
@@ -161,7 +219,7 @@ static int
 add_display_callback(
         const char *path)
 {
-    add_display(path, 0);
+    add_display(path);
     return 0;
 }
 

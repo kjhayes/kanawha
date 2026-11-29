@@ -62,8 +62,8 @@ sock_open_msgbuf(
         return NULL;
     }
     msgbuf->buffer = buffer;
-    msgbuf->ctrl = sock_buffer_raw_view(buffer);
-    unsigned long length = sock_buffer_raw_length(buffer);
+    msgbuf->ctrl = sock_buffer_view(buffer);
+    unsigned long length = sock_buffer_length(buffer);
     if(length <= sizeof(struct msgbuf_ctrl)) {
         sock_close_buffer(buffer);
         free(msgbuf);

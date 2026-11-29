@@ -10,8 +10,47 @@
 #include <stdio.h>
 #include <string.h>
 
+#ifndef __always_inline
+#define __always_inline __attribute__((always_inline))
+#endif
+
 extern const char PAINT_ASCII_DOWNSAMPLE_TABLE[512];
 
+__always_inline
+static inline void *
+paint_get_pixel_loc(
+        void *buffer,
+        size_t buflen,
+        struct gfx_layout *layout,
+        unsigned long x,
+        unsigned long y)
+{
+    if(x >= layout->width || y >= layout->height) {
+        return NULL;
+    }
+
+    unsigned long pixel_index;
+    switch(layout->order) {
+        case GFX_ORDER_ROW_MAJOR:
+            pixel_index = (x + (y * layout->width));
+            break;
+        case GFX_ORDER_COLUMN_MAJOR:
+            pixel_index = (y + (x * layout->height));
+            break;
+        default:
+            return NULL;
+    }
+
+    unsigned long offset = layout->offset + (pixel_index * layout->stride);
+    unsigned long pixel_len = paint_gfx_format_pixel_size(layout->format);
+    if(offset + pixel_len > buflen) {
+        return NULL;
+    }
+
+    return buffer + offset;
+}
+
+__always_inline
 static inline int
 paint_sample(
         void *to_pixel,
@@ -29,14 +68,15 @@ paint_sample(
 
     int res;
 
-    from_buffer += from_layout->offset;
-
     if(from_width == 1 && from_height == 1) {
-        void *from_pixel;
-        if(from_layout->order == GFX_ORDER_ROW_MAJOR) {
-            from_pixel = from_buffer + (((from_offset_x) + ((from_offset_y) * from_layout->width)) * from_layout->stride);
-        } else {
-            from_pixel = from_buffer + (((from_offset_y) + ((from_offset_x) * from_layout->height)) * from_layout->stride);
+        void *from_pixel = paint_get_pixel_loc(
+                from_buffer,
+                from_buflen,
+                from_layout,
+                from_offset_x,
+                from_offset_y);
+        if(from_pixel == NULL) {
+            return -EINVAL;
         }
         return paint_convert_pixel(
                 to_pixel_format,
@@ -50,21 +90,26 @@ paint_sample(
     for(size_t fyi = 0; fyi < from_height; fyi++) {
     for(size_t fxi = 0; fxi < from_width; fxi++) {
 
-        void *from_pixel;
-        if(from_layout->order == GFX_ORDER_ROW_MAJOR) {
-            from_pixel = from_buffer + (((fxi + from_offset_x) + ((fyi + from_offset_y) * from_layout->width)) * from_layout->stride);
+        void *from_pixel =
+            paint_get_pixel_loc(
+                from_buffer,
+                from_buflen,
+                from_layout,
+                from_offset_x + fxi,
+                from_offset_y + fyi);
+        if(from_pixel == NULL) {
+            rgba_grid[fxi + (fyi * from_width)] = 0;
         } else {
-            from_pixel = from_buffer + (((fyi + from_offset_y) + ((fxi + from_offset_x) * from_layout->height)) * from_layout->stride);
+            res = paint_convert_pixel(
+                    GFX_FORMAT_RGBA32,
+                    &rgba_grid[fxi + (fyi * from_width)],
+                    from_layout->format,
+                    from_pixel);
+            if(res) {
+                return res;
+            }
         }
 
-        res = paint_convert_pixel(
-                GFX_FORMAT_RGBA32,
-                &rgba_grid[fxi + (fyi * from_width)],
-                from_layout->format,
-                from_pixel);
-        if(res) {
-            return res;
-        }
     }}
 
     // Downscale the RGBA grid
@@ -181,8 +226,9 @@ paint_sample(
             &final_rgba);
 }
 
+__always_inline
 static inline int
-paint_blit_with_transform(
+paint_raw_blit_with_transform(
         void *to,
         size_t to_len,
         size_t to_width,
@@ -201,8 +247,6 @@ paint_blit_with_transform(
         int(*xform)(void *pix, unsigned long format, void *state)
         )
 {
-    to += to_layout->offset;
-
     double prop_w = ((double)1.0 / to_width);
     double prop_h = ((double)1.0 / to_height);
 
@@ -215,14 +259,37 @@ paint_blit_with_transform(
         fh = 1;
     }
 
-    for(size_t tyi = 0; tyi < to_height; tyi++) {
-    for(size_t txi = 0; txi < to_width; txi++) {
+    if(to_offset_x >= to_layout->width) {
+        return 0;
+    }
+    if(to_offset_y >= to_layout->height) {
+        return 0;
+    }
 
-        void *to_data;
-        if(to_layout->order == GFX_ORDER_ROW_MAJOR) {
-            to_data = to + (((txi + to_offset_x) + ((tyi + to_offset_y) * to_layout->width)) * to_layout->stride);
-        } else {
-            to_data = to + (((tyi + to_offset_y) + ((txi + to_offset_x) * to_layout->height)) * to_layout->stride);
+    unsigned long to_end_x = to_width + to_offset_x;
+    unsigned long to_end_y = to_height + to_offset_y;
+
+    unsigned long to_width_clipped = to_width;
+    if(to_end_x > to_layout->width) {
+        to_width_clipped -= to_end_x - to_layout->width;
+    }
+    unsigned long to_height_clipped = to_height;
+    if(to_end_y > to_layout->height) {
+        to_height_clipped -= to_end_y - to_layout->height;
+    }
+
+    for(size_t tyi = 0; tyi < to_height_clipped; tyi++) {
+    for(size_t txi = 0; txi < to_width_clipped; txi++) {
+
+        void *to_data =
+            paint_get_pixel_loc(
+                to,
+                to_len,
+                to_layout,
+                to_offset_x + txi,
+                to_offset_y + tyi);
+        if(to_data == NULL) {
+            continue;
         }
 
         double prop_x = ((double)txi / to_width);
@@ -230,6 +297,13 @@ paint_blit_with_transform(
 
         size_t fxi = prop_x * from_width;
         size_t fyi = prop_y * from_height;
+
+        if(fxi >= from_width) {
+            fxi = from_width-1;
+        }
+        if(fyi >= from_height) {
+            fyi = from_height-1;
+        }
 
         if(fxi + fw > from_width) {
             fw = from_width - fxi;
@@ -257,8 +331,9 @@ paint_blit_with_transform(
     return 0;
 }
 
+__always_inline
 static inline int
-paint_blit(
+paint_raw_blit(
          void *to,
          size_t to_len,
          size_t to_width,
@@ -274,7 +349,7 @@ paint_blit(
          ssize_t from_off_y,
          struct gfx_layout *from_layout)
 {
-    return paint_blit_with_transform(
+    return paint_raw_blit_with_transform(
             to,
             to_len,
             to_width,
@@ -291,6 +366,77 @@ paint_blit(
             from_layout,
             NULL,
             NULL);
+}
+
+__always_inline
+static inline int
+paint_raw_fill_pixel(
+         void *to,
+         size_t to_len,
+         size_t to_width,
+         size_t to_height,
+         ssize_t to_off_x,
+         ssize_t to_off_y,
+         struct gfx_layout *to_layout,
+         void *pixel_data,
+         unsigned long pixel_data_len,
+         unsigned long format)
+{
+    struct gfx_layout pixel_layout = {
+        .order = GFX_ORDER_ROW_MAJOR,
+        .width = 1,
+        .height = 1,
+        .stride = 0,
+        .format = format,
+        .offset = 0,
+    };
+
+    return paint_raw_blit(
+            to,
+            to_len,
+            to_width,
+            to_height,
+            to_off_x,
+            to_off_y,
+            to_layout,
+            pixel_data,
+            pixel_data_len,
+            1,
+            1,
+            0,
+            0,
+            &pixel_layout);
+}
+
+__always_inline
+static inline int
+paint_raw_fill_rgba(
+         void *to,
+         size_t to_len,
+         size_t to_width,
+         size_t to_height,
+         ssize_t to_off_x,
+         ssize_t to_off_y,
+         struct gfx_layout *to_layout,
+         uint8_t r,
+         uint8_t g,
+         uint8_t b,
+         uint8_t a)
+{
+    uint8_t rgba[4] = {
+        r, g, b, a
+    };
+    return paint_raw_fill_pixel(
+            to,
+            to_len,
+            to_width,
+            to_height,
+            to_off_x,
+            to_off_y,
+            to_layout,
+            (void*)&rgba,
+            4,
+            GFX_FORMAT_RGBA32);
 }
 
 #endif

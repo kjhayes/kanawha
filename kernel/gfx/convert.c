@@ -53,6 +53,42 @@ gfx_convert_to_rgba(unsigned long format,
         b = ((uint8_t *)data)[2];
         a = ((uint8_t *)data)[3];
         break;
+    case GFX_FORMAT_RGB24:
+        r = ((uint8_t *)data)[0];
+        g = ((uint8_t *)data)[1];
+        b = ((uint8_t *)data)[2];
+        a = 0xFF;
+        break;
+    case GFX_FORMAT_RBG24:
+        r = ((uint8_t *)data)[0];
+        b = ((uint8_t *)data)[1];
+        g = ((uint8_t *)data)[2];
+        a = 0xFF;
+        break;
+    case GFX_FORMAT_BRG24:
+        b = ((uint8_t *)data)[0];
+        r = ((uint8_t *)data)[1];
+        g = ((uint8_t *)data)[2];
+        a = 0xFF;
+        break;
+    case GFX_FORMAT_BGR24:
+        b = ((uint8_t *)data)[0];
+        g = ((uint8_t *)data)[1];
+        r = ((uint8_t *)data)[2];
+        a = 0xFF;
+        break;
+    case GFX_FORMAT_GBR24:
+        g = ((uint8_t *)data)[0];
+        b = ((uint8_t *)data)[1];
+        r = ((uint8_t *)data)[2];
+        a = 0xFF;
+        break;
+    case GFX_FORMAT_GRB24:
+        g = ((uint8_t *)data)[0];
+        r = ((uint8_t *)data)[1];
+        b = ((uint8_t *)data)[2];
+        a = 0xFF;
+        break;
     case GFX_FORMAT_BIT_MONO:
         if((*(uint8_t *)data >> bitoffset) & 0b1)
         {
@@ -76,7 +112,7 @@ gfx_convert_to_rgba(unsigned long format,
 static inline int
 gfx_convert_from_rgba(uint32_t *rgba,
                       unsigned long to_format,
-                      void *to_data,
+                      uint8_t *to_data,
                       size_t bitoffset)
 {
     uint8_t *rgba_bytes = (uint8_t *)rgba;
@@ -105,6 +141,36 @@ gfx_convert_from_rgba(uint32_t *rgba,
         return 0;
     case GFX_FORMAT_GRBA32:
         *(uint32_t *)to_data = g | (r << 8) | (b << 16) | (a << 24);
+        return 0;
+    case GFX_FORMAT_RGB24:
+        to_data[0] = r;
+        to_data[1] = g;
+        to_data[2] = b;
+        return 0;
+    case GFX_FORMAT_RBG24:
+        to_data[0] = r;
+        to_data[1] = b;
+        to_data[2] = g;
+        return 0;
+    case GFX_FORMAT_GRB24:
+        to_data[0] = g;
+        to_data[1] = r;
+        to_data[2] = b;
+        return 0;
+    case GFX_FORMAT_GBR24:
+        to_data[0] = g;
+        to_data[1] = b;
+        to_data[2] = r;
+        return 0;
+    case GFX_FORMAT_BRG24:
+        to_data[0] = b;
+        to_data[1] = r;
+        to_data[2] = g;
+        return 0;
+    case GFX_FORMAT_BGR24:
+        to_data[0] = b;
+        to_data[1] = g;
+        to_data[2] = r;
         return 0;
     default:
         break;

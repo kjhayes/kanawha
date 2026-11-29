@@ -34,6 +34,14 @@
 #define GFX_FORMAT_BIT_MONO                                                    \
     (19) // Monochrome (BITWISE) (most significant bit on left)
 
+// 24-bit RGB Permutations
+#define GFX_FORMAT_RGB24 (21)
+#define GFX_FORMAT_BGR24 (22)
+#define GFX_FORMAT_GRB24 (23)
+#define GFX_FORMAT_GBR24 (24)
+#define GFX_FORMAT_RBG24 (25)
+#define GFX_FORMAT_BRG24 (26)
+
 // Order of pixels in the layer
 #define GFX_ORDER_UNDEFINED (0)
 #define GFX_ORDER_ROW_MAJOR (1)

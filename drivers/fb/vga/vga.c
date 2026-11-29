@@ -11,14 +11,14 @@
 extern struct vga_fb_mode vga_fb_mode_text_80_25;
 extern struct vga_fb_mode vga_fb_mode_text_80_50;
 extern struct vga_fb_mode vga_fb_mode_text_132_50;
-extern struct vga_fb_mode vga_fb_mode_graphics_320_200;
+// extern struct vga_fb_mode vga_fb_mode_graphics_320_200;
 extern struct vga_fb_mode vga_fb_mode_graphics_640_480;
 
 static struct vga_fb_mode *vga_fb_modes[] = {
     &vga_fb_mode_text_80_25,
     &vga_fb_mode_text_80_50,
     &vga_fb_mode_text_132_50,
-    &vga_fb_mode_graphics_320_200,
+//    &vga_fb_mode_graphics_320_200,
     &vga_fb_mode_graphics_640_480,
 };
 #define VGA_FB_NUM_MODES (sizeof(vga_fb_modes) / sizeof(*vga_fb_modes))

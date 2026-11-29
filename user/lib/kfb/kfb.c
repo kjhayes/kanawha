@@ -2,17 +2,37 @@
 #include <ctype.h>
 #include <errno.h>
 #include <paint/paint.h>
+#include <paint/matte.h>
 #include <kanawha/fb.h>
 #include <kanawha/file.h>
 #include <kanawha/syscall.h>
 #include <kfb/kfb.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <errno.h>
 #include <string.h>
 #include <unistd.h>
 
+struct kfb
+{
+    fd_t buffer_file;
+    fd_t mode_set_file;
+    fd_t mode_info_file;
+
+    unsigned long num_modes;
+    struct fb_mode_info **mode_infos;
+
+    int current_mode;
+
+    unsigned long buffer_map_len;
+    void *buffer_map;
+
+    struct paint_matte *matte;
+};
+
+// Direct access to the device
 static int
-__kfb_set_mode_info(struct kfb_framebuffer *fb, int mode)
+__kfb_direct_set_mode_info(struct kfb *fb, int mode)
 {
     char strbuf[64];
     snprintf(strbuf, 64, "%d", mode);
@@ -44,7 +64,7 @@ __kfb_set_mode_info(struct kfb_framebuffer *fb, int mode)
 }
 
 static int
-__kfb_set_mode(struct kfb_framebuffer *fb, int mode)
+__kfb_direct_set_mode(struct kfb *fb, int mode)
 {
     char strbuf[64];
     snprintf(strbuf, 64, "%d", mode);
@@ -76,7 +96,7 @@ __kfb_set_mode(struct kfb_framebuffer *fb, int mode)
 }
 
 static struct fb_mode_info *
-__kfb_load_mode_info(struct kfb_framebuffer *fb)
+__kfb_direct_load_mode_info(struct kfb *fb)
 {
     kanawha_sys_seek(fb->mode_info_file, 0, SEEK_SET);
     size_t size = kanawha_sys_seek(fb->mode_info_file, 0, SEEK_END);
@@ -116,14 +136,160 @@ __kfb_load_mode_info(struct kfb_framebuffer *fb)
 }
 
 static int
-__kfb_unload_mode_info(struct fb_mode_info *info)
+__kfb_direct_unload_mode_info(struct fb_mode_info *info)
 {
     free(info);
     return 0;
 }
 
-struct kfb_framebuffer *
-kfb_open_framebuffer(const char *path)
+int
+__kfb_direct_get_mode(struct kfb *fb)
+{
+    int current_mode;
+    kanawha_sys_seek(fb->mode_set_file, 0, SEEK_SET);
+    char mode_strbuf[64];
+    int total_read = 0;
+    while(total_read < 64)
+    {
+        ssize_t read = kanawha_sys_read(fb->mode_set_file,
+                                        mode_strbuf + total_read,
+                                        64 - total_read);
+        if(read < 0)
+        {
+            // Error
+            return read;
+        }
+        total_read += read;
+        if(read == 0)
+        {
+            break;
+        }
+    }
+    mode_strbuf[total_read - 1] = '\0';
+    current_mode = atoi(mode_strbuf);
+    return current_mode;
+}
+
+static inline int
+__kfb_unload_matte(
+        struct kfb *fb)
+{
+    if(fb->matte == NULL) {
+        return 0;
+    }
+    paint_matte_destroy(fb->matte);
+    fb->matte = NULL;
+    return 0;
+}
+
+static inline int
+__kfb_load_matte(
+        struct kfb *fb)
+{
+    int res;
+    if(fb->matte) {
+        res = __kfb_unload_matte(fb);
+        if(res) {
+            return res;
+        }
+    }
+
+    struct paint_matte *matte;
+    matte = paint_matte_create(
+            fb->buffer_map,
+            fb->buffer_map_len);
+    if(matte == NULL) {
+        return -ENOMEM;
+    }
+
+    struct fb_mode_info *info = kfb_current_mode_info(fb);
+    if(info == NULL) {
+        paint_matte_destroy(matte);
+        return -EINVAL;
+    }
+
+    unsigned long num_layers = info->layer_count;
+    for(size_t i = 0; i < num_layers; i++) {
+        struct fb_layer_info *linfo = &info->layer_infos[i];
+        res = paint_matte_add_layer(
+                matte,
+                &linfo->layout);
+        if(res) {
+            paint_matte_destroy(matte);
+            return res;
+        }
+    }
+
+    fb->matte = matte;
+
+    return 0;
+}
+
+static inline int
+__kfb_unload_buffer(
+        struct kfb *fb)
+{
+    int res;
+    res = __kfb_unload_matte(fb);
+    if(res) {
+        return res;
+    }
+    if(fb->buffer_map || fb->buffer_map_len) {
+        res = kanawha_sys_munmap(fb->buffer_map);
+        if(res) {
+            return res;
+        }
+        fb->buffer_map = NULL;
+        fb->buffer_map_len = 0;
+    }
+    return 0;
+}
+
+static inline int
+__kfb_load_buffer(
+        struct kfb *fb)
+{
+    int res;
+
+    struct fb_mode_info *info;
+    info = kfb_current_mode_info(fb);
+    if(info == NULL) {
+        return -EINVAL;
+    }
+
+    if(fb->buffer_map != NULL) {
+        res = __kfb_unload_buffer(fb);
+        if(res) {
+            return res;
+        }
+    }
+
+    // Round up to a page
+    fb->buffer_map_len = (info->buffer_size + 0xFFFUL) & ~0xFFFUL;
+
+    res = kanawha_sys_mmap(
+            fb->buffer_file,
+            0,
+            &fb->buffer_map,
+            fb->buffer_map_len,
+            MMAP_SHARED | MMAP_PROT_WRITE | MMAP_PROT_READ);
+    if(res) {
+        fb->buffer_map = 0;
+        fb->buffer_map_len = 0;
+        return res;
+    }
+
+    res = __kfb_load_matte(fb);
+    if(res) {
+        __kfb_unload_buffer(fb);
+        return 0;
+    }
+
+    return 0;
+}
+
+struct kfb *
+kfb_open(const char *path)
 {
     int res;
 
@@ -146,22 +312,24 @@ kfb_open_framebuffer(const char *path)
         return NULL;
     }
 
-    struct kfb_framebuffer *fb = kfb_attach_framebuffer(buffer_file);
+    struct kfb *fb = kfb_attach(buffer_file);
     kanawha_sys_close(buffer_file);
+
     return fb;
 }
 
 int
-kfb_close_framebuffer(struct kfb_framebuffer *fb)
+kfb_close(struct kfb *fb)
 {
-    return kfb_deattach_framebuffer(fb);
+    return kfb_deattach(fb);
 }
 
-struct kfb_framebuffer *
-kfb_attach_framebuffer(fd_t dev_file)
+struct kfb *
+kfb_attach(fd_t dev_file)
 {
     int res;
 
+    // Open the three important subfiles
     fd_t buffer_file;
     fd_t mode_set_file;
     fd_t mode_info_file;
@@ -191,7 +359,8 @@ kfb_attach_framebuffer(fd_t dev_file)
         return NULL;
     }
 
-    struct kfb_framebuffer *fb = malloc(sizeof(struct kfb_framebuffer));
+    // Allocate the structure
+    struct kfb *fb = malloc(sizeof(struct kfb));
     if(fb == NULL)
     {
         kanawha_sys_close(buffer_file);
@@ -199,15 +368,15 @@ kfb_attach_framebuffer(fd_t dev_file)
         kanawha_sys_close(mode_info_file);
         return NULL;
     }
-    memset(fb, 0, sizeof(struct kfb_framebuffer));
-
+    memset(fb, 0, sizeof(struct kfb));
     fb->buffer_file = buffer_file;
     fb->mode_set_file = mode_set_file;
     fb->mode_info_file = mode_info_file;
 
-    int current_mode = kfb_get_current_mode(fb);
-    if(current_mode < 0)
-    {
+    // Allocate a growing buffer for loading point info(s)
+    unsigned long mode_info_buflen = 0x4;
+    fb->mode_infos = malloc(sizeof(struct fb_mode_info *) * mode_info_buflen);
+    if(fb->mode_infos == NULL) {
         kanawha_sys_close(fb->buffer_file);
         kanawha_sys_close(fb->mode_set_file);
         kanawha_sys_close(fb->mode_info_file);
@@ -215,521 +384,263 @@ kfb_attach_framebuffer(fd_t dev_file)
         return NULL;
     }
 
-    __kfb_set_mode_info(fb, current_mode);
-    struct fb_mode_info *info = __kfb_load_mode_info(fb);
-    if(info == NULL)
-    {
+    // Iterate loading all mode infos until we
+    // have the total number of modes and all of their
+    // layer layouts loaded into memory.
+    fb->num_modes = 0;
+    while(1) {
+        res = __kfb_direct_set_mode_info(fb, fb->num_modes);
+        if(res) {
+            break;
+        }
+
+        struct fb_mode_info *info;
+        info = __kfb_direct_load_mode_info(fb);
+        if(info == NULL)
+        {
+            break;
+        }
+
+        while(fb->num_modes >= mode_info_buflen) {
+            unsigned long new_len = mode_info_buflen * 2;
+            struct fb_mode_info **new =
+                realloc(fb->mode_infos,
+                        sizeof(struct fb_mode_info *) * new_len);
+            if(new == NULL) {
+                __kfb_direct_unload_mode_info(info);
+                for(size_t i = 0; i < fb->num_modes; i++) {
+                    __kfb_direct_unload_mode_info(
+                            fb->mode_infos[i]);
+                }
+                free(fb->mode_infos);
+                kanawha_sys_close(fb->buffer_file);
+                kanawha_sys_close(fb->mode_set_file);
+                kanawha_sys_close(fb->mode_info_file);
+                free(fb);
+                return NULL;
+            }
+            fb->mode_infos = new;
+            mode_info_buflen = new_len;
+        }
+
+        fb->mode_infos[fb->num_modes] = info;
+        fb->num_modes++;
+    }
+
+    // Shrink the mode_info buffer to fit the actual length
+    if(mode_info_buflen > fb->num_modes) {
+        struct fb_mode_info **new =
+            realloc(fb->mode_infos,
+                    sizeof(struct fb_mode_info *) * fb->num_modes);
+        if(new == NULL) {
+            for(size_t i = 0; i < fb->num_modes; i++) {
+                __kfb_direct_unload_mode_info(
+                        fb->mode_infos[i]);
+            }
+            free(fb->mode_infos);
+            kanawha_sys_close(fb->buffer_file);
+            kanawha_sys_close(fb->mode_set_file);
+            kanawha_sys_close(fb->mode_info_file);
+            free(fb);
+            return NULL;
+        }
+        fb->mode_infos = new;
+    }
+
+    // Read the current mode directly,
+    // from now on we will use "fb->current_mode"
+    // as a cache for the mode and assume
+    // no one will change it out from underneath us.
+    fb->current_mode = __kfb_direct_get_mode(fb);
+    fb->matte = NULL;
+    fb->buffer_map = 0;
+    fb->buffer_map_len = 0;
+    res = __kfb_load_buffer(fb);
+    if(res) {
+        for(size_t i = 0; i < fb->num_modes; i++) {
+            __kfb_direct_unload_mode_info(
+                    fb->mode_infos[i]);
+        }
+        free(fb->mode_infos);
         kanawha_sys_close(fb->buffer_file);
         kanawha_sys_close(fb->mode_set_file);
         kanawha_sys_close(fb->mode_info_file);
         free(fb);
         return NULL;
-    }
-
-    fb->current_mode_info = info;
-
-    res = kanawha_sys_mmap(fb->buffer_file,
-                           0,
-                           (void **)&fb->buffer_data,
-                           (info->buffer_size + 0xFFF) & ~0xFFF,
-                           MMAP_SHARED | MMAP_PROT_READ | MMAP_PROT_WRITE);
-    if(res)
-    {
-        fb->have_buffer_data = 0;
-    }
-    else
-    {
-        fb->have_buffer_data = 1;
     }
 
     return fb;
 }
 int
-kfb_deattach_framebuffer(struct kfb_framebuffer *fb)
+kfb_deattach(struct kfb *fb)
 {
+    __kfb_unload_buffer(fb);
+
+    for(size_t i = 0; i < fb->num_modes; i++) {
+        __kfb_direct_unload_mode_info(fb->mode_infos[i]);
+        fb->mode_infos[i] = NULL;
+    }
+    free(fb->mode_infos);
+
     kanawha_sys_close(fb->buffer_file);
     kanawha_sys_close(fb->mode_set_file);
     kanawha_sys_close(fb->mode_info_file);
-    if(fb->current_mode_info != NULL)
-    {
-        __kfb_unload_mode_info(fb->current_mode_info);
-    }
-    if(fb->buffer_data != NULL)
-    {
-        kanawha_sys_munmap(fb->buffer_data);
-    }
     free(fb);
     return 0;
 }
 
-struct fb_mode_info *
-kfb_load_mode_info(struct kfb_framebuffer *fb, int mode)
+unsigned long
+kfb_num_modes(
+        struct kfb *fb)
 {
-    int res;
-    res = __kfb_set_mode_info(fb, mode);
-    if(res)
-    {
+    return fb->num_modes;
+}
+
+struct fb_mode_info *
+kfb_mode_info(struct kfb *fb, int mode)
+{
+    if(mode >= fb->num_modes) {
         return NULL;
     }
-    return __kfb_load_mode_info(fb);
-}
-int
-kfb_unload_mode_info(struct kfb_framebuffer *fb, struct fb_mode_info *info)
-{
-    return __kfb_unload_mode_info(info);
+    return fb->mode_infos[mode];
 }
 
 int
-kfb_get_current_mode(struct kfb_framebuffer *fb)
+kfb_get_mode(
+        struct kfb *kfb)
 {
-    int current_mode;
-    kanawha_sys_seek(fb->mode_set_file, 0, SEEK_SET);
-    char mode_strbuf[64];
-    int total_read = 0;
-    while(total_read < 64)
-    {
-        ssize_t read = kanawha_sys_read(fb->mode_set_file,
-                                        mode_strbuf + total_read,
-                                        64 - total_read);
-        if(read < 0)
-        {
-            // Error
-            return read;
-        }
-        total_read += read;
-        if(read == 0)
-        {
-            break;
-        }
-    }
-    mode_strbuf[total_read - 1] = '\0';
-    current_mode = atoi(mode_strbuf);
-    return current_mode;
+    return kfb->current_mode;
 }
 
 int
-kfb_set_current_mode(struct kfb_framebuffer *fb, int mode)
+kfb_set_mode(struct kfb *fb, int mode)
 {
     int res;
 
-    res = __kfb_set_mode_info(fb, mode);
-    if(res)
-    {
+    if(mode >= fb->num_modes) {
+        return -EINVAL;
+    }
+
+    // Unload any buffer we have mapped
+    res = __kfb_unload_buffer(fb);
+    if(res) {
         return res;
     }
 
-    struct fb_mode_info *info = __kfb_load_mode_info(fb);
-    if(info == NULL)
+    res = __kfb_direct_set_mode(fb, mode);
+    if(res)
     {
+        // Try reloading the old buffer
+        int reload_res;
+        reload_res = __kfb_load_buffer(fb);
+        if(reload_res) {
+            abort(); // shit shit shit shit
+        }
         return res;
     }
 
-    // We should be able to switch modes now
-    fb->have_buffer_data = 0;
-    kanawha_sys_munmap(fb->buffer_data);
-    fb->buffer_data = NULL;
+    fb->current_mode = mode;
 
-    res = __kfb_set_mode(fb, mode);
-    if(res)
-    {
+    res = __kfb_load_buffer(fb);
+    if(res) {
         // Uh-Oh
-        // Try and remap the old one
-        int mmap_res;
-        mmap_res = kanawha_sys_mmap(
-            fb->buffer_file,
-            0,
-            (void **)&fb->buffer_data,
-            (fb->current_mode_info->buffer_size + 0xFFF) & ~0xFFF,
-            MMAP_SHARED | MMAP_PROT_READ | MMAP_PROT_WRITE);
-        if(mmap_res)
-        {
-            // shit shit shit shit shit shit
-            abort();
-        }
-        else
-        {
-            fb->have_buffer_data = 1;
-        }
-        return res;
+        abort();
     }
-    fb->current_mode_info = info;
-
-    res = kanawha_sys_mmap(fb->buffer_file,
-                           0,
-                           (void **)&fb->buffer_data,
-                           (info->buffer_size + 0xFFF) & ~0xFFF,
-                           MMAP_SHARED | MMAP_PROT_READ | MMAP_PROT_WRITE);
-    if(res)
-    {
-        // This mode has no buffer data? (or something else went wrong)
-        // Fine...
-        fb->have_buffer_data = 0;
-        return 0;
-    }
-
-    fb->have_buffer_data = 1;
 
     return 0;
 }
 
-static inline int
-__kfb_merge_rgba(uint32_t *into, uint32_t value, size_t merged_so_far)
-{
-    if(merged_so_far == 0)
-    {
-        *into = value;
-        return 0;
-    }
-
-    return -1;
-}
-
 int
-kfb_flush_framebuffer(struct kfb_framebuffer *buffer)
+kfb_flush(struct kfb *buffer)
 {
     return kanawha_sys_flush(buffer->buffer_file, 0);
 }
 
-int
-kfb_blit_with_transform(void *to,
-                        size_t to_width,
-                        size_t to_height,
-                        size_t to_offset_x,
-                        size_t to_offset_y,
-                        struct gfx_layout *to_layout,
-                        void *from,
-                        size_t from_width,
-                        size_t from_height,
-                        size_t from_offset_x,
-                        size_t from_offset_y,
-                        struct gfx_layout *from_layout,
-                        void *xform_state,
-                        kfb_rgba_t (*xform)(kfb_rgba_t color, void *state))
+struct paint_matte *
+kfb_matte(
+        struct kfb *fb)
 {
-    int res;
+    return fb->matte;
+}
 
-    // Clipping
-    if(to_offset_x >= to_layout->width)
-    {
-        return 0;
+static inline unsigned long
+gfx_format_bpp(
+        unsigned long format)
+{
+    switch(format) {
+        case GFX_FORMAT_BYTE_R1G1B1I1:
+            return 4;
+        case GFX_FORMAT_BYTE_R3G3B2:
+            return 8;
+        case GFX_FORMAT_ASCII:
+            return 8;
+        case GFX_FORMAT_VGA_CHAR:
+        case GFX_FORMAT_VGA_ATTR:
+            return 8;
+        case GFX_FORMAT_MONO16:
+            return 16;
+        case GFX_FORMAT_MONO8:
+            return 8;
+        case GFX_FORMAT_RGB24:
+        case GFX_FORMAT_RBG24:
+        case GFX_FORMAT_GRB24:
+        case GFX_FORMAT_GBR24:
+        case GFX_FORMAT_BRG24:
+        case GFX_FORMAT_BGR24:
+            return 24;
+        case GFX_FORMAT_MONO32:
+        case GFX_FORMAT_RGBA32:
+        case GFX_FORMAT_RBGA32:
+        case GFX_FORMAT_GRBA32:
+        case GFX_FORMAT_GBRA32:
+        case GFX_FORMAT_BRGA32:
+        case GFX_FORMAT_BGRA32:
+            return 32;
+        case GFX_FORMAT_MONO64:
+            return 64;
+        default:
+            return 0;
     }
-    if(to_offset_y >= to_layout->height)
-    {
-        return 0;
+}
+
+static inline unsigned long
+fb_mode_info_quality(
+        struct fb_mode_info *info)
+{
+    // For now just compute the maximum resolution
+    // of any layer in the mode
+    unsigned long qual = 1;
+    for(int i = 0; i < info->layer_count; i++) {
+        struct fb_layer_info *linfo;
+        linfo = &info->layer_infos[i];
+        unsigned long res = linfo->layout.width * linfo->layout.height;
+        unsigned long bpp= gfx_format_bpp(linfo->layout.format);
+        unsigned long lqual = res * (1UL<<bpp);
+        qual *= lqual;
     }
-    if(from_offset_x >= from_layout->width)
-    {
-        return 0;
-    }
-    if(from_offset_y >= from_layout->height)
-    {
-        return 0;
-    }
+    return qual;
+}
 
-    //
-    if(to_width == 0 || to_height == 0)
-    {
-        return -EINVAL;
-    }
-    if(from_width == 0 || from_height == 0)
-    {
-        return -EINVAL;
-    }
-
-#undef FROM_OFFSET
-#define FROM_OFFSET(__px, __py)                                                \
-    from_layout->offset +                                                      \
-        (((size_t)((__px * from_width) + from_offset_x)) *                     \
-         from_layout->stride) +                                                \
-        (((size_t)((__py * from_height) + from_offset_y)) *                    \
-         from_layout->stride * from_layout->width)
-
-#undef TO_OFFSET
-#define TO_OFFSET(__x, __y)                                                    \
-    to_layout->offset + (((size_t)(__x)) * to_layout->stride) +                \
-        (((size_t)(__y)) * to_layout->stride * to_layout->width)
-
-    for(size_t y = 0; y < to_height; y++)
-    {
-        for(size_t x = 0; x < to_width; x++)
-        {
-
-            uint32_t cur_rgba = 0;
-
-            double px = (double)x / (double)to_width;
-            double py = (double)y / (double)to_height;
-
-            size_t from_offset = FROM_OFFSET(px, py);
-            uint8_t *from_data = &((uint8_t *)from)[from_offset];
-
-            size_t to_offset = TO_OFFSET(to_offset_x + x, to_offset_y + y);
-            if(to_offset_x + x >= to_layout->width)
-            {
-                break;
-            }
-            if(to_offset_y + y >= to_layout->height)
-            {
-                break;
-            }
-            uint8_t *to_data = &((uint8_t *)to)[to_offset];
-
-            if(xform)
-            {
-                res = paint_convert_pixel(
-                        GFX_FORMAT_RGBA32,
-                        &cur_rgba,
-                        from_layout->format,
-                        from_data);
-                if(res)
-                {
-                    printf("kfb: Failed to convert to rgba!\n");
-                    continue;
-                }
-
-                kfb_rgba_t to_xform = {
-                    .r = (cur_rgba) & 0xFF,
-                    .g = (cur_rgba >> 8) & 0xFF,
-                    .b = (cur_rgba >> 16) & 0xFF,
-                    .a = (cur_rgba >> 24) & 0xFF,
-                };
-                to_xform = (*xform)(to_xform, xform_state);
-                cur_rgba = (uint32_t)to_xform.r |
-                           (((uint32_t)to_xform.g & 0xFF) << 8) |
-                           (((uint32_t)to_xform.b & 0xFF) << 16) |
-                           (((uint32_t)to_xform.a & 0xFF) << 24);
-                if(((cur_rgba >> 24) & 0xFF) > 0)
-                {
-                    res = paint_convert_pixel(
-                            to_layout->format,
-                            to_data,
-                            GFX_FORMAT_RGBA32,
-                            &cur_rgba);
-                    if(res)
-                    {
-                        printf("kfb: Failed to convert from rgba!\n");
-                    }
-                }
-            }
-            else
-            {
-
-                unsigned long from_format = from_layout->format;
-                unsigned long to_format = to_layout->format;
-                res = paint_convert_pixel(
-                        to_layout->format,
-                        to_data,
-                        from_layout->format,
-                        from_data);
-                if(res)
-                {
-                    printf("kfb: failed to convert pixel to=%d, from=%d!\n",
-                           (int)to_format,
-                           (int)from_format);
-                }
-            }
+int
+kfb_set_mode_highest_quality(
+        struct kfb *fb)
+{
+    int best_mode = 0;
+    unsigned long best_qual = 0;
+    int num_modes = kfb_num_modes(fb);
+    for(int i = 0; i < num_modes; i++) {
+        struct fb_mode_info *info = kfb_mode_info(fb, i);
+        if(info == NULL) {
+            continue;
+        }
+        unsigned long qual = fb_mode_info_quality(info); 
+        if(qual > best_qual) {
+            best_mode = i;
+            best_qual = qual;
+            continue;
         }
     }
 
-    return 0;
+    return kfb_set_mode(fb, best_mode);
 }
 
-int
-kfb_blit(void *to,
-         size_t to_width,
-         size_t to_height,
-         size_t to_offset_x,
-         size_t to_offset_y,
-         struct gfx_layout *to_layout,
-         void *from,
-         size_t from_width,
-         size_t from_height,
-         size_t from_offset_x,
-         size_t from_offset_y,
-         struct gfx_layout *from_layout)
-{
-    return kfb_blit_with_transform(to,
-                                   to_width,
-                                   to_height,
-                                   to_offset_x,
-                                   to_offset_y,
-                                   to_layout,
-                                   from,
-                                   from_width,
-                                   from_height,
-                                   from_offset_x,
-                                   from_offset_y,
-                                   from_layout,
-                                   NULL,
-                                   NULL);
-}
-
-int
-kfb_blit_image_with_transform(void *to,
-                              size_t to_width,
-                              size_t to_height,
-                              size_t to_offset_x,
-                              size_t to_offset_y,
-                              struct gfx_layout *to_layout,
-                              struct kfb_image *image,
-                              void *xform_state,
-                              kfb_rgba_t (*xform)(kfb_rgba_t color,
-                                                  void *state))
-{
-    struct gfx_layout img_layout = {
-        .format = image->format,
-        .stride = image->stride,
-        .offset = image->offset,
-        .width = image->resx,
-        .height = image->resx,
-        .order = image->order,
-    };
-    return kfb_blit_with_transform(to,
-                                   to_width,
-                                   to_height,
-                                   to_offset_x,
-                                   to_offset_y,
-                                   to_layout,
-                                   image->data,
-                                   image->resx,
-                                   image->resy,
-                                   0,
-                                   0,
-                                   &img_layout,
-                                   xform_state,
-                                   xform);
-}
-
-int
-kfb_blit_image(void *to,
-               size_t to_width,
-               size_t to_height,
-               size_t to_offset_x,
-               size_t to_offset_y,
-               struct gfx_layout *to_layout,
-               struct kfb_image *image)
-{
-    return kfb_blit_image_with_transform(to,
-                                         to_width,
-                                         to_height,
-                                         to_offset_x,
-                                         to_offset_y,
-                                         to_layout,
-                                         image,
-                                         NULL,
-                                         NULL);
-}
-
-// static inline kfb_rgba_t
-//__kfb_rgba_tint(kfb_rgba_t to_tint, void *tint_ptr)
-//{
-//     kfb_rgba_t tint = *(kfb_rgba_t *)tint_ptr;
-//     if(to_tint.a == 0)
-//     {
-//         return to_tint;
-//     }
-//     if(tint.a == 0)
-//     {
-//         return to_tint;
-//     }
-//
-//     uint16_t a_sum = to_tint.a + tint.a;
-//     float tint_strength = (float)tint.a / (float)a_sum;
-//
-//     uint16_t r = (tint_strength * tint.r) + ((1.0 - tint_strength) *
-//     to_tint.r); uint16_t g = (tint_strength * tint.g) + ((1.0 -
-//     tint_strength) * to_tint.g); uint16_t b = (tint_strength * tint.b) +
-//     ((1.0 - tint_strength) * to_tint.b);
-//
-//     if(r > 255)
-//     {
-//         r = 255;
-//     }
-//     if(g > 255)
-//     {
-//         g = 255;
-//     }
-//     if(b > 255)
-//     {
-//         b = 255;
-//     }
-//
-//     to_tint.r = r;
-//     to_tint.g = g;
-//     to_tint.b = b;
-//     return to_tint;
-// }
-
-static kfb_rgba_t
-__kfb_brightness_as_color(kfb_rgba_t b_color, void *color_ptr)
-{
-    kfb_rgba_t color = *(kfb_rgba_t *)color_ptr;
-    float b_color_br =
-        ((float)b_color.r + (float)b_color.g + (float)b_color.b) /
-        (3.0f * 255.0f);
-    float mult = b_color_br;
-    int16_t r = color.r * mult;
-    int16_t g = color.g * mult;
-    int16_t b = color.b * mult;
-    if(r > 255)
-    {
-        r = 255;
-    }
-    if(g > 255)
-    {
-        g = 255;
-    }
-    if(b > 255)
-    {
-        b = 255;
-    }
-    kfb_rgba_t ret = {
-        .r = r,
-        .g = g,
-        .b = b,
-        .a = b_color.a,
-    };
-    return ret;
-}
-
-int
-kfb_blit_image_brightness_as_color(void *to,
-                                   size_t to_width,
-                                   size_t to_height,
-                                   size_t to_offset_x,
-                                   size_t to_offset_y,
-                                   struct gfx_layout *to_layout,
-                                   struct kfb_image *image,
-                                   kfb_rgba_t color)
-{
-    return kfb_blit_image_with_transform(to,
-                                         to_width,
-                                         to_height,
-                                         to_offset_x,
-                                         to_offset_y,
-                                         to_layout,
-                                         image,
-                                         &color,
-                                         __kfb_brightness_as_color);
-}
-
-int
-kfb_framebuffer_copy_direct(struct kfb_framebuffer *fb,
-                            size_t offset,
-                            void *data,
-                            size_t datalen)
-{
-    if(!fb->have_buffer_data)
-    {
-        return -EINVAL;
-    }
-
-    size_t room = fb->current_mode_info->buffer_size - offset;
-    if(room < datalen)
-    {
-        return -EINVAL;
-    }
-
-    memcpy(fb->buffer_data + offset, data, datalen);
-
-    return 0;
-}

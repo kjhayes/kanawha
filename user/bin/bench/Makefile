@@ -1,6 +1,6 @@
 
 LDFLAGS += -lsock
-LDFLAGS += -llens
+LDFLAGS += -llens -lpaint
 
 obj-y += \
 	main.o

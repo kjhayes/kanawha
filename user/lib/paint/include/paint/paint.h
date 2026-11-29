@@ -3,5 +3,6 @@
 
 #include <paint/blit.h>
 #include <paint/convert.h>
+#include <paint/image.h>
 
 #endif

@@ -1,5 +1,6 @@
 
 #include <lens/window.h>
+#include <lens/conn.h>
 #include <stdlib.h>
 #include <errno.h>
 #include <unistd.h>
@@ -7,26 +8,21 @@
 #include <sock/socket.h>
 #include <sock/conn.h>
 
-extern struct sock_socket *lens_socket;
-
-struct lens_window {
-    struct sock_conn *conn;
+struct lens_window
+{
+    struct lens_conn *conn;
 };
 
 struct lens_window *
 lens_open_window(void)
 {
-    if(lens_socket == NULL) {
-        return NULL;
-    }
-
     struct lens_window *window;
     window = malloc(sizeof(*window));
     if(window == NULL) {
         return NULL;
     }
 
-    window->conn = sock_connect(lens_socket);
+    window->conn = lens_conn_connect();
     if(window->conn == NULL) {
         free(window);
         return NULL;
@@ -39,8 +35,14 @@ int
 lens_close_window(
         struct lens_window *window)
 {
-    sock_close_conn(window->conn);
+    lens_conn_close(window->conn);
     free(window);
     return 0;
 }
 
+struct paint_matte *
+lens_window_matte(
+        struct lens_window *window)
+{
+    return lens_conn_matte(window->conn);
+}

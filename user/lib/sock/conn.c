@@ -16,14 +16,30 @@ struct conn_ctrl {
     struct {
         sem_t lock;
         unsigned long offset;
-        unsigned long length;
+        unsigned long max_length;
     } buffers[SOCK_CONN_MAX_BUFFERS];
+};
+
+struct sock_buffer
+{
+    struct sock_conn *conn;
+    unsigned long index;
+    void *mmap_region;
+    unsigned long offset;
+    unsigned long length;
+    unsigned long max_length;
 };
 
 struct sock_conn {
     int fd;
     struct conn_ctrl *ctrl;
+
+    struct sock_buffer buffers[SOCK_CONN_MAX_BUFFERS];
 };
+
+static int
+sock_conn_internal_on_init(
+        struct sock_conn *conn);
 
 static inline struct sock_conn *
 sock_raw_open_conn(int fd)
@@ -78,7 +94,7 @@ sock_open_server_conn(
     for(size_t i = 0; i < SOCK_CONN_MAX_BUFFERS; i++) {
         sem_init(&conn->ctrl->buffers[i].lock, 1, 1);
         conn->ctrl->buffers[i].offset = 0;
-        conn->ctrl->buffers[i].length = 0;
+        conn->ctrl->buffers[i].max_length = 0;
     }
 
     return conn;
@@ -103,6 +119,8 @@ sock_open_client_conn(
         return NULL;
     }
 
+    sock_conn_internal_on_init(conn);
+
     return conn;
 }
 int
@@ -118,10 +136,73 @@ sock_close_conn(
 }
 
 int
+sock_conn_internal_load_buffer(
+        struct sock_conn *conn,
+        unsigned long index)
+{
+    if(conn->ctrl->status != SOCK_CONN_INIT) {
+        return -EINVAL;
+    }
+    if(index >= SOCK_CONN_MAX_BUFFERS) {
+        return -EINVAL;
+    }
+
+    unsigned long max_length = conn->ctrl->buffers[index].max_length;
+    unsigned long length = max_length;
+    unsigned long offset = conn->ctrl->buffers[index].offset;
+    int fd = conn->fd;
+
+    struct sock_buffer *buffer = &conn->buffers[index];
+
+    buffer->conn = conn;
+    buffer->index = index;
+    buffer->offset = offset;
+    buffer->length = length;
+    buffer->max_length = max_length;
+
+    buffer->mmap_region = NULL;
+    if(buffer->length > 0) {
+        buffer->mmap_region = mmap(
+                NULL,
+                buffer->length,
+                PROT_READ|PROT_WRITE,
+                MMAP_SHARED,
+                fd,
+                buffer->offset);
+        if(buffer->mmap_region == MAP_FAILED) {
+            buffer->length = 0;
+            return -ENOMEM;
+        }
+    }
+
+    return 0;
+}
+static inline int
+sock_conn_internal_unload_buffer(
+        struct sock_conn *conn,
+        unsigned long index)
+{
+    if(index >= SOCK_CONN_MAX_BUFFERS) {
+        return -EINVAL;
+    }
+
+    struct sock_buffer *buffer = &conn->buffers[index];
+
+    if(buffer->length > 0 || buffer->mmap_region != NULL)
+    {
+        munmap(buffer->mmap_region, buffer->length);
+        buffer->mmap_region = NULL;
+        buffer->length = 0;
+    }
+
+    return 0;
+}
+
+int
 sock_configure_buffer(
         struct sock_conn *conn,
         unsigned long index,
-        unsigned long length)
+        unsigned long max_length)
 {
     if(conn->ctrl->status != SOCK_CONN_UNINIT) {
         return -EINVAL;
@@ -130,7 +211,7 @@ sock_configure_buffer(
         return -EINVAL;
     }
     conn->ctrl->buffers[index].offset = 0;
-    conn->ctrl->buffers[index].length = length;
+    conn->ctrl->buffers[index].max_length = max_length;
     return 0;
 }
 
@@ -145,7 +226,7 @@ sock_conn_finalize_config(
     // Allocate offsets for each buffer
     unsigned long offset = sizeof(struct conn_ctrl);
     for(size_t i = 0; i < SOCK_CONN_MAX_BUFFERS; i++) {
-        unsigned long length = conn->ctrl->buffers[i].length;
+        unsigned long length = conn->ctrl->buffers[i].max_length;
         if(length == 0) {
             continue;
         }
@@ -160,6 +241,19 @@ sock_conn_finalize_config(
     }
 
     conn->ctrl->status = SOCK_CONN_INIT;
+
+    sock_conn_internal_on_init(conn);
+
+    return 0;
+}
+
+static int
+sock_conn_internal_on_init(
+        struct sock_conn *conn)
+{
+    for(size_t i = 0; i < SOCK_CONN_MAX_BUFFERS; i++) {
+        sock_conn_internal_load_buffer(conn, i);
+    }
     return 0;
 }
 
@@ -184,59 +278,20 @@ sock_conn_unlock_buffer(
     while(sem_post(&conn->ctrl->buffers[index].lock)) {}
 }
 
-struct sock_buffer
-{
-    struct sock_conn *conn;
-    unsigned long index;
-    void *mmap_region;
-    unsigned long offset;
-    unsigned long length;
-};
-
 struct sock_buffer *
 sock_open_buffer(
         struct sock_conn *conn,
         unsigned long index)
 {
-    if(conn->ctrl->status != SOCK_CONN_INIT) {
-        return NULL;
-    }
     if(index >= SOCK_CONN_MAX_BUFFERS) {
         return NULL;
     }
-    unsigned long length = conn->ctrl->buffers[index].length;
-    unsigned long offset = conn->ctrl->buffers[index].offset;
-    int fd = conn->fd;
-
-    struct sock_buffer *buffer = malloc(sizeof(*buffer));
-    if(buffer == NULL) {
-        return NULL;
-    }
-
-    buffer->conn = conn;
-    buffer->index = index;
-    buffer->offset = offset;
-    buffer->length = length;
-
-    buffer->mmap_region = mmap(
-            NULL,
-            buffer->length,
-            PROT_READ|PROT_WRITE,
-            MMAP_SHARED,
-            fd,
-            buffer->offset);
-    if(buffer->mmap_region == MAP_FAILED) {
-        free(buffer);
-        return NULL;
-    }
-    return buffer;
+    return &conn->buffers[index];
 }
 int
 sock_close_buffer(
         struct sock_buffer *buffer)
 {
-    munmap(buffer->mmap_region, buffer->length);
-    free(buffer);
     return 0;
 }
 
@@ -258,16 +313,57 @@ sock_unlock_buffer(
 }
 
 void *
-sock_buffer_raw_view(
+sock_buffer_view(
         struct sock_buffer *buffer)
 {
     return buffer->mmap_region;
 }
 unsigned long
-sock_buffer_raw_length(
+sock_buffer_max_length(
+        struct sock_buffer *buffer)
+{
+    return buffer->max_length;
+}
+unsigned long
+sock_buffer_length(
         struct sock_buffer *buffer)
 {
     return buffer->length;
+}
+int
+sock_buffer_resize(
+        struct sock_buffer *buffer,
+        unsigned long length)
+{
+    if(length > buffer->max_length) {
+        return -EINVAL;
+    }
+    
+    void *newmap = NULL;
+    if(length > 0) {
+        newmap = mmap(
+                    NULL,
+                    length,
+                    PROT_READ|PROT_WRITE,
+                    MMAP_SHARED,
+                    buffer->conn->fd,
+                    buffer->offset);
+        if(newmap == MAP_FAILED) {
+            return -ENOMEM;
+        }
+    }
+
+    void *oldmap = buffer->mmap_region;
+    unsigned long old_length = buffer->length;
+
+    buffer->mmap_region = newmap;
+    buffer->length = length;
+
+    if(oldmap) {
+        munmap(oldmap, old_length);
+    }
+
+    return 0;
 }
 
 static inline int

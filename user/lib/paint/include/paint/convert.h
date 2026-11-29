@@ -7,7 +7,14 @@
 #include <ctype.h>
 #include <stdint.h>
 #include <string.h>
+#include <stdio.h>
+#include <stdlib.h>
 
+#ifndef __always_inline
+#define __always_inline __attribute__((always_inline))
+#endif
+
+__always_inline
 static inline ssize_t
 paint_gfx_format_pixel_size(
         unsigned long format)
@@ -23,6 +30,13 @@ paint_gfx_format_pixel_size(
         return 1;
     case GFX_FORMAT_MONO16:
         return 2;
+    case GFX_FORMAT_RGB24:
+    case GFX_FORMAT_RBG24:
+    case GFX_FORMAT_GRB24:
+    case GFX_FORMAT_GBR24:
+    case GFX_FORMAT_BRG24:
+    case GFX_FORMAT_BGR24:
+        return 3;
     case GFX_FORMAT_MONO32:
     case GFX_FORMAT_RGBA32:
     case GFX_FORMAT_RBGA32:
@@ -38,6 +52,7 @@ paint_gfx_format_pixel_size(
     }
 }
 
+__always_inline
 static inline int
 paint_convert_pixel_to_rgba(
         unsigned long format,
@@ -83,6 +98,42 @@ paint_convert_pixel_to_rgba(
         r = ((uint8_t *)data)[1];
         b = ((uint8_t *)data)[2];
         a = ((uint8_t *)data)[3];
+        break;
+    case GFX_FORMAT_RGB24:
+        r = ((uint8_t *)data)[0];
+        g = ((uint8_t *)data)[1];
+        b = ((uint8_t *)data)[2];
+        a = 0xFF;
+        break;
+    case GFX_FORMAT_RBG24:
+        r = ((uint8_t *)data)[0];
+        b = ((uint8_t *)data)[1];
+        g = ((uint8_t *)data)[2];
+        a = 0xFF;
+        break;
+    case GFX_FORMAT_BRG24:
+        b = ((uint8_t *)data)[0];
+        r = ((uint8_t *)data)[1];
+        g = ((uint8_t *)data)[2];
+        a = 0xFF;
+        break;
+    case GFX_FORMAT_BGR24:
+        b = ((uint8_t *)data)[0];
+        g = ((uint8_t *)data)[1];
+        r = ((uint8_t *)data)[2];
+        a = 0xFF;
+        break;
+    case GFX_FORMAT_GBR24:
+        g = ((uint8_t *)data)[0];
+        b = ((uint8_t *)data)[1];
+        r = ((uint8_t *)data)[2];
+        a = 0xFF;
+        break;
+    case GFX_FORMAT_GRB24:
+        g = ((uint8_t *)data)[0];
+        r = ((uint8_t *)data)[1];
+        b = ((uint8_t *)data)[2];
+        a = 0xFF;
         break;
     case GFX_FORMAT_BYTE_R1G1B1I1:
         tmp_byte = *(uint8_t *)data;
@@ -134,11 +185,12 @@ paint_convert_pixel_to_rgba(
     return 0;
 }
 
+__always_inline
 static inline int
 paint_convert_pixel_from_rgba(
         uint32_t rgba,
         unsigned long format,
-        void *to_data)
+        uint8_t *to_data)
 {
     uint8_t tmp_byte;
     uint8_t *rgba_bytes = (uint8_t *)&rgba;
@@ -166,6 +218,36 @@ paint_convert_pixel_from_rgba(
         return 0;
     case GFX_FORMAT_GRBA32:
         *(uint32_t *)to_data = g | (r << 8) | (b << 16) | (a << 24);
+        return 0;
+    case GFX_FORMAT_RGB24:
+        to_data[0] = r;
+        to_data[1] = g;
+        to_data[2] = b;
+        return 0;
+    case GFX_FORMAT_RBG24:
+        to_data[0] = r;
+        to_data[1] = b;
+        to_data[2] = g;
+        return 0;
+    case GFX_FORMAT_GRB24:
+        to_data[0] = g;
+        to_data[1] = r;
+        to_data[2] = b;
+        return 0;
+    case GFX_FORMAT_GBR24:
+        to_data[0] = g;
+        to_data[1] = b;
+        to_data[2] = r;
+        return 0;
+    case GFX_FORMAT_BRG24:
+        to_data[0] = b;
+        to_data[1] = r;
+        to_data[2] = g;
+        return 0;
+    case GFX_FORMAT_BGR24:
+        to_data[0] = b;
+        to_data[1] = g;
+        to_data[2] = r;
         return 0;
     case GFX_FORMAT_MONO8:
         *(uint8_t *)to_data = (r + b + g) / 3;
@@ -237,6 +319,7 @@ paint_convert_pixel_from_rgba(
     return -ENXIO;
 }
 
+__always_inline
 static inline int
 paint_convert_pixel(
         unsigned long to_format,
@@ -250,7 +333,6 @@ paint_convert_pixel(
     if(to_format == from_format) {
         ssize_t len = paint_gfx_format_pixel_size(to_format);
         if(len < 0) {
-            //fprintf(stderr, "paint: trying to convert invalid format %lu!\n", to_format);
             return len;
         }
         memcpy(to_data, from_data, len);
@@ -259,7 +341,6 @@ paint_convert_pixel(
 
     switch(to_format) {
         case GFX_FORMAT_RGBA32:
-            //fprintf(stderr, "paint: converting from %lu to rgba!\n", from_format);
             return paint_convert_pixel_to_rgba(
                     from_format,
                     from_data,
@@ -270,7 +351,6 @@ paint_convert_pixel(
 
     switch(from_format) {
         case GFX_FORMAT_RGBA32:
-            //fprintf(stderr, "paint: converting to %lu from rgba!\n", to_format);
             return paint_convert_pixel_from_rgba(
                     *(uint32_t*)from_data,
                     to_format,
@@ -301,7 +381,6 @@ paint_convert_pixel(
         return 0;
     } while(0);
 
-    //fprintf(stderr, "paint: failed to convert %lu to %lu!\n", from_format, to_format);
     return -EINVAL;
 }
 

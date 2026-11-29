@@ -20,7 +20,7 @@ int
 sock_configure_buffer(
         struct sock_conn *,
         unsigned long index,
-        unsigned long length);
+        unsigned long max_length);
 
 // Invoked by the server to notify the client
 // the configuration is fixed now
@@ -49,11 +49,20 @@ sock_unlock_buffer(
         struct sock_buffer *);
 
 void *
-sock_buffer_raw_view(
+sock_buffer_view(
         struct sock_buffer *);
+
 unsigned long
-sock_buffer_raw_length(
+sock_buffer_max_length(
         struct sock_buffer *);
+
+unsigned long
+sock_buffer_length(
+        struct sock_buffer *);
+int
+sock_buffer_resize(
+        struct sock_buffer *,
+        unsigned long length);
 
 int
 sock_buffer_read(

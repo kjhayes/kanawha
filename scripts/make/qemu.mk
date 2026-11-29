@@ -13,7 +13,7 @@ QEMU_FLAGS += -d guest_errors
 
 # QEMU_FLAGS += -trace "*pl011*"
 
-# QEMU_FLAGS += -device virtio-gpu-pci,disable-legacy=on,disable-modern=off
+QEMU_FLAGS += -device virtio-gpu-pci,disable-legacy=on,disable-modern=off
 
 # QEMU_FLAGS += -drive id=ahcidisk,file=ahci.img,if=none \
 #              -device ahci,id=ahci \
@@ -77,7 +77,7 @@ QEMU_FLAGS += -cdrom $(ISO)
 
 QEMU_FLAGS += -serial stdio
 QEMU_FLAGS += -smp 4
-QEMU_FLAGS += -vga cirrus
+QEMU_FLAGS += -vga none 
 QEMU_FLAGS += -accel kvm 
 QEMU_FLAGS += -machine q35
 QEMU_FLAGS += -m 1G

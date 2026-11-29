@@ -47,8 +47,8 @@ sock_open_stream(
         return NULL;
     }
     stream->buffer = buffer;
-    stream->ctrl = sock_buffer_raw_view(buffer);
-    unsigned long length = sock_buffer_raw_length(buffer);
+    stream->ctrl = sock_buffer_view(buffer);
+    unsigned long length = sock_buffer_length(buffer);
     if(length <= sizeof(struct stream_ctrl)) {
         sock_close_buffer(buffer);
         free(stream);
