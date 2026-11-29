@@ -1,9 +1,11 @@
 
 #include <lens/conn.h>
 #include <kanawha/gfx.h>
+#include <kanawha/input.h>
 #include <paint/matte.h>
 #include <sock/conn.h>
 #include <sock/socket.h>
+#include <sock/msgbuf.h>
 #include <stdlib.h>
 #include <errno.h>
 #include <string.h>
@@ -16,6 +18,13 @@
 // 4KB to save the mode info
 #define LENS_MAX_MODEBUFFER_LENGTH (0x1000)
 #define LENS_MAX_MODE_LAYERS ((0x1000-32) / sizeof(struct gfx_layout))
+
+#define LENS_INPUT_MSGBUF_SLOTS 0x80
+
+#define LENS_CONN_CTRL_BUFFER_INDEX (0)
+#define LENS_CONN_MODE_BUFFER_INDEX (1)
+#define LENS_CONN_FRAME_BUFFER_INDEX (2)
+#define LENS_CONN_INPUT_BUFFER_INDEX (3)
 
 struct lens_ctrl {
     enum {
@@ -46,6 +55,8 @@ struct lens_conn {
 
     struct sock_buffer *frame_buffer;
     struct paint_matte *matte;
+
+    struct sock_msgbuf *input_buffer;
 };
 
 static inline struct lens_conn *
@@ -89,9 +100,8 @@ lens_conn_load_ctrl_buffer(
     conn->ctrl_buffer =
         sock_open_buffer(
                 conn->conn,
-                0);
+                LENS_CONN_CTRL_BUFFER_INDEX);
     if(conn->ctrl_buffer == NULL) {
-        sock_close_buffer(conn->ctrl_buffer);
         return -ENOMEM;
     }
     conn->ctrl =
@@ -126,9 +136,8 @@ lens_conn_load_mode_buffer(
     conn->mode_buffer =
         sock_open_buffer(
                 conn->conn,
-                1);
+                LENS_CONN_MODE_BUFFER_INDEX);
     if(conn->mode_buffer == NULL) {
-        sock_close_buffer(conn->ctrl_buffer);
         return -ENOMEM;
     }
     conn->mode = sock_buffer_view(conn->mode_buffer);
@@ -240,9 +249,36 @@ lens_conn_load_frame_buffer(
     conn->frame_buffer =
         sock_open_buffer(
                 conn->conn,
-                2);
+                LENS_CONN_FRAME_BUFFER_INDEX);
     if(conn->frame_buffer == NULL) {
-        sock_close_buffer(conn->ctrl_buffer);
+        return -ENOMEM;
+    }
+    return 0;
+}
+
+static inline int
+lens_conn_unload_input_buffer(
+        struct lens_conn *conn)
+{
+    if(conn->input_buffer != NULL) {
+        sock_close_msgbuf(conn->input_buffer);
+    }
+    conn->input_buffer = NULL;
+    return 0;
+}
+static inline int
+lens_conn_load_input_buffer(
+        struct lens_conn *conn)
+{
+    if(conn->input_buffer != NULL) {
+        lens_conn_unload_frame_buffer(conn);
+    }
+    conn->input_buffer =
+        sock_open_msgbuf(
+                conn->conn,
+                LENS_CONN_INPUT_BUFFER_INDEX,
+                sizeof(struct input_event));
+    if(conn->input_buffer == NULL) {
         return -ENOMEM;
     }
     return 0;
@@ -276,9 +312,19 @@ lens_conn_load_config(
         return res;
     }
 
+    conn->input_buffer = NULL;
+    res = lens_conn_load_input_buffer(conn);
+    if(res) {
+        lens_conn_unload_frame_buffer(conn);
+        lens_conn_unload_mode_buffer(conn);
+        lens_conn_unload_ctrl_buffer(conn);
+        return res;
+    }
+
     conn->matte = NULL;
     res = lens_conn_load_matte(conn);
     if(res) {
+        lens_conn_unload_input_buffer(conn);
         lens_conn_unload_frame_buffer(conn);
         lens_conn_unload_mode_buffer(conn);
         lens_conn_unload_ctrl_buffer(conn);
@@ -292,6 +338,7 @@ lens_conn_unload_config(
         struct lens_conn *conn)
 {
     lens_conn_unload_matte(conn);
+    lens_conn_unload_input_buffer(conn);
     lens_conn_unload_frame_buffer(conn);
     lens_conn_unload_mode_buffer(conn);
     lens_conn_unload_ctrl_buffer(conn);
@@ -322,7 +369,7 @@ lens_conn_accept(void)
 
     res = sock_configure_buffer(
             conn->conn,
-            0,
+            LENS_CONN_CTRL_BUFFER_INDEX,
             sizeof(struct lens_ctrl));
     if(res) {
         sock_close_conn(conn->conn);
@@ -332,7 +379,7 @@ lens_conn_accept(void)
 
     res = sock_configure_buffer(
             conn->conn,
-            1,
+            LENS_CONN_MODE_BUFFER_INDEX,
             LENS_MAX_MODEBUFFER_LENGTH);
     if(res) {
         sock_close_conn(conn->conn);
@@ -342,8 +389,19 @@ lens_conn_accept(void)
 
     res = sock_configure_buffer(
             conn->conn,
-            2,
+            LENS_CONN_FRAME_BUFFER_INDEX,
             LENS_MAX_FRAMEBUFFER_LENGTH);
+    if(res) {
+        sock_close_conn(conn->conn);
+        lens_conn_free(conn);
+        return NULL;
+    }
+
+    res = sock_configure_msgbuf(
+            conn->conn,
+            LENS_CONN_INPUT_BUFFER_INDEX,
+            sizeof(struct input_event),
+            LENS_INPUT_MSGBUF_SLOTS);
     if(res) {
         sock_close_conn(conn->conn);
         lens_conn_free(conn);
@@ -497,5 +555,50 @@ lens_conn_matte(
         struct lens_conn *conn)
 {
     return conn->matte;
+}
+
+int
+lens_conn_send_input(
+        struct lens_conn *conn,
+        struct input_event *evt)
+{
+    struct sock_msgbuf *msgbuf = conn->input_buffer;
+    return sock_msgbuf_send(
+            msgbuf,
+            evt,
+            sizeof(*evt));
+}
+int
+lens_conn_try_send_input(
+        struct lens_conn *conn,
+        struct input_event *evt)
+{
+    struct sock_msgbuf *msgbuf = conn->input_buffer;
+    return sock_msgbuf_try_send(
+            msgbuf,
+            evt,
+            sizeof(*evt));
+}
+int
+lens_conn_recv_input(
+        struct lens_conn *conn,
+        struct input_event *evt)
+{
+    struct sock_msgbuf *msgbuf = conn->input_buffer;
+    return sock_msgbuf_recv(
+            msgbuf,
+            evt,
+            sizeof(*evt));
+}
+int
+lens_conn_try_recv_input(
+        struct lens_conn *conn,
+        struct input_event *evt)
+{
+    struct sock_msgbuf *msgbuf = conn->input_buffer;
+    return sock_msgbuf_try_recv(
+            msgbuf,
+            evt,
+            sizeof(*evt));
 }
 

@@ -31,9 +31,26 @@ sock_msgbuf_send(
         struct sock_msgbuf *msgbuf,
         void *msg,
         unsigned long msglen);
-
 int
 sock_msgbuf_recv(
+        struct sock_msgbuf *msgbuf,
+        void *buffer,
+        unsigned long buflen);
+
+// Returns 0 on success,
+//         -EWOULDBLOCK if the buffer is full
+//         Other errors return other negative values
+int
+sock_msgbuf_try_send(
+        struct sock_msgbuf *msgbuf,
+        void *msg,
+        unsigned long msglen);
+
+// Returns 0 on success,
+//         -EWOULDBLOCK if the buffer is full
+//         Other errors return other negative values
+int
+sock_msgbuf_try_recv(
         struct sock_msgbuf *msgbuf,
         void *buffer,
         unsigned long buflen);

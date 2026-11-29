@@ -19,4 +19,13 @@ struct paint_matte *
 lens_client_matte(
         struct lens_client *client);
 
+int
+lens_client_send_input(
+        struct lens_client *client,
+        struct input_event *evt);
+int
+lens_client_try_send_input(
+        struct lens_client *client,
+        struct input_event *evt);
+
 #endif

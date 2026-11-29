@@ -17,4 +17,13 @@ struct paint_matte *
 lens_window_matte(
         struct lens_window *window);
 
+int
+lens_window_get_input(
+        struct lens_window *window,
+        struct input_event *evt);
+int
+lens_window_try_get_input(
+        struct lens_window *window,
+        struct input_event *evt);
+
 #endif

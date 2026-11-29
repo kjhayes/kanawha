@@ -46,3 +46,23 @@ lens_window_matte(
 {
     return lens_conn_matte(window->conn);
 }
+
+int
+lens_window_get_input(
+        struct lens_window *window,
+        struct input_event *evt)
+{
+    return lens_conn_recv_input(
+            window->conn,
+            evt);
+}
+int
+lens_window_try_get_input(
+        struct lens_window *window,
+        struct input_event *evt)
+{
+    return lens_conn_try_recv_input(
+            window->conn,
+            evt);
+}
+

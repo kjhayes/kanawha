@@ -124,11 +124,12 @@ sock_msgbuf_get_slot_offset(
     return sizeof(struct msgbuf_ctrl) + (index * msgbuf->slot_size);
 }
 
-int
-sock_msgbuf_send(
+static inline int
+sock_msgbuf_direct_send(
         struct sock_msgbuf *msgbuf,
         void *msg,
-        unsigned long msglen)
+        unsigned long msglen,
+        int blocking)
 {
     int res;
 
@@ -137,7 +138,15 @@ sock_msgbuf_send(
     }
 
     // Claim a slot
-    while(sem_wait(&msgbuf->ctrl->empty_slots)) {}
+    if(blocking) {
+        while(sem_wait(&msgbuf->ctrl->empty_slots)) {}
+    } else {
+        res = sem_trywait(&msgbuf->ctrl->empty_slots);
+        if(res) {
+            return -EWOULDBLOCK;
+        }
+    }
+
 
     // There *must* be an empty slot at "head" now
     unsigned long head = msgbuf->ctrl->head;
@@ -157,11 +166,12 @@ sock_msgbuf_send(
     return 0;
 }
 
-int
-sock_msgbuf_recv(
+static inline int
+sock_msgbuf_direct_recv(
         struct sock_msgbuf *msgbuf,
         void *buffer,
-        unsigned long buflen)
+        unsigned long buflen,
+        int blocking)
 {
     int res;
 
@@ -170,7 +180,14 @@ sock_msgbuf_recv(
     }
 
     // Claim a msg
-    while(sem_wait(&msgbuf->ctrl->full_slots)) {}
+    if(blocking) {
+        while(sem_wait(&msgbuf->ctrl->full_slots)) {}
+    } else {
+        res = sem_trywait(&msgbuf->ctrl->full_slots);
+        if(res) {
+            return -EWOULDBLOCK;
+        }
+    }
 
     // There *must* be a message in the slot at "tail" now
     unsigned long tail = msgbuf->ctrl->tail;
@@ -188,5 +205,55 @@ sock_msgbuf_recv(
     // Notify that a slot is available
     sem_post(&msgbuf->ctrl->empty_slots);
     return 0;
+}
+
+int
+sock_msgbuf_send(
+        struct sock_msgbuf *msgbuf,
+        void *msg,
+        unsigned long msglen)
+{
+    return sock_msgbuf_direct_send(
+            msgbuf,
+            msg,
+            msglen,
+            1);
+}
+int
+sock_msgbuf_try_send(
+        struct sock_msgbuf *msgbuf,
+        void *msg,
+        unsigned long msglen)
+{
+    return sock_msgbuf_direct_send(
+            msgbuf,
+            msg,
+            msglen,
+            0);
+}
+
+int
+sock_msgbuf_recv(
+        struct sock_msgbuf *msgbuf,
+        void *msg,
+        unsigned long msglen)
+{
+    return sock_msgbuf_direct_recv(
+            msgbuf,
+            msg,
+            msglen,
+            1);
+}
+int
+sock_msgbuf_try_recv(
+        struct sock_msgbuf *msgbuf,
+        void *msg,
+        unsigned long msglen)
+{
+    return sock_msgbuf_direct_recv(
+            msgbuf,
+            msg,
+            msglen,
+            0);
 }
 

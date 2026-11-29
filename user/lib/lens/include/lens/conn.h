@@ -2,7 +2,8 @@
 #define __LENS__CONN_H__
 
 struct lens_conn;
-struct gfx_layout;
+#include <kanawha/gfx.h>
+#include <kanawha/input.h>
 
 // Client
 struct lens_conn *
@@ -31,5 +32,29 @@ lens_conn_reload_matte(
 struct paint_matte *
 lens_conn_matte(
         struct lens_conn *);
+
+// Input
+
+// Blocking
+int
+lens_conn_send_input(
+        struct lens_conn *conn,
+        struct input_event *evt);
+// Non-Blocking (Returns -EWOULDBLOCK)
+int
+lens_conn_try_send_input(
+        struct lens_conn *conn,
+        struct input_event *evt);
+
+// Blocking
+int
+lens_conn_recv_input(
+        struct lens_conn *conn,
+        struct input_event *evt);
+// Non-Blocking (Returns -EWOULDBLOCK)
+int
+lens_conn_try_recv_input(
+        struct lens_conn *conn,
+        struct input_event *evt);
 
 #endif

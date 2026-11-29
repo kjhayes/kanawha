@@ -58,3 +58,23 @@ lens_client_matte(
 {
     return lens_conn_matte(client->conn);
 }
+
+int
+lens_client_send_input(
+        struct lens_client *client,
+        struct input_event *evt)
+{
+    return lens_conn_send_input(
+            client->conn,
+            evt);
+}
+int
+lens_client_try_send_input(
+        struct lens_client *client,
+        struct input_event *evt)
+{
+    return lens_conn_try_send_input(
+            client->conn,
+            evt);
+}
+
