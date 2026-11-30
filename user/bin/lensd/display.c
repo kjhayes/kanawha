@@ -149,10 +149,10 @@ display_clear_all(void)
 
 struct display_blit_matte_state {
     struct paint_matte *matte;
-    unsigned long x;
-    unsigned long y;
-    unsigned long width;
-    unsigned long height;
+    double x;
+    double y;
+    double width;
+    double height;
 };
 
 static int
@@ -168,7 +168,7 @@ display_callback_blit_matte(
 
     struct paint_matte *matte = state->matte;
 
-    paint_matte_blit_scaled(
+    paint_matte_blit_relative(
             disp_matte,
             matte,
             state->x,
@@ -181,12 +181,12 @@ display_callback_blit_matte(
 }
 
 int
-display_blit_all(
+display_blit_relative(
         struct paint_matte *matte,
-        unsigned long x,
-        unsigned long y,
-        unsigned long width,
-        unsigned long height)
+        double x,
+        double y,
+        double width,
+        double height)
 {
     struct display_blit_matte_state state = {
         .matte = matte,

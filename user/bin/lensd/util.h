@@ -7,7 +7,6 @@
 #include <unistd.h>
 #include <threads.h>
 
-
 extern int lensd_running;
 extern int lensd_verbose;
 

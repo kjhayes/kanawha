@@ -9,6 +9,7 @@
 #include "display.h"
 #include "input.h"
 #include "util.h"
+#include "render.h"
 
 int lensd_running = 1;
 int lensd_verbose = 1;
@@ -40,6 +41,7 @@ int main(int argc, const char **argv)
     ctxs_init();
     display_init();
     input_init();
+    render_init();
 
     add_all_displays(fb_dev_path);
     add_all_inputs(input_dev_path);
@@ -63,28 +65,29 @@ int main(int argc, const char **argv)
             break;
         }
 
-        struct paint_matte *matte = lens_client_matte(client);
-        if(matte == NULL) {
-            ERROR("failed to get window matte!\n");
-            break;
-        }
+//        struct paint_matte *matte = lens_client_matte(client);
+//        if(matte == NULL) {
+//            ERROR("failed to get window matte!\n");
+//            break;
+//        }
+//
+//        while(1) {
+//            res = display_blit_all(
+//                    matte,
+//                    0,
+//                    0,
+//                    DEFAULT_WIDTH,
+//                    DEFAULT_HEIGHT);
+//            if(res) {
+//                ERROR("failed to blit window to all displays!\n");
+//                break;
+//            }
+//        }
 
-        while(1) {
-            res = display_blit_all(
-                    matte,
-                    0,
-                    0,
-                    DEFAULT_WIDTH,
-                    DEFAULT_HEIGHT);
-            if(res) {
-                ERROR("failed to blit window to all displays!\n");
-                break;
-            }
-        }
-
-        lens_close_client(client);
+//        lens_close_client(client);
     }
 
+    render_deinit();
     input_deinit();
     display_deinit();
     ctxs_deinit();

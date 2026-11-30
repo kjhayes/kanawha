@@ -15,12 +15,12 @@ int add_all_displays(const char *dir_path);
 int display_flush_all(void);
 int display_clear_all(void);
 int
-display_blit_all(
+display_blit_relative(
         struct paint_matte *matte,
-        unsigned long x,
-        unsigned long y,
-        unsigned long width,
-        unsigned long height);
+        double x,
+        double y,
+        double width,
+        double height);
 
 int displays_lock(void);
 int displays_unlock(void);

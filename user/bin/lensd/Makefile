@@ -7,4 +7,5 @@ obj-y += \
 	util.o \
 	display.o \
 	input.o \
+	render.o \
 
