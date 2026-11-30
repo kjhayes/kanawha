@@ -1,5 +1,6 @@
 
 #include "util.h"
+#include "ctx.h"
 #include <kanawha/input.h>
 #include <stdio.h>
 #include <errno.h>
@@ -27,11 +28,6 @@ struct input_source
     ilist_node_t list_node;
 };
 
-#define KEY_RIGHT INPUT_KEY_L
-#define KEY_LEFT INPUT_KEY_H
-#define KEY_UP INPUT_KEY_K
-#define KEY_DOWN INPUT_KEY_J
-
 // Centralized function called by all input
 // source's threads
 static int
@@ -39,7 +35,6 @@ handle_input_event(
         struct input_source *src,
         struct input_event *evt)
 {
-    int eat_input = 0;
     if(evt->type == INPUT_EVT_KEY) {
         switch(evt->key) {
             // TODO
@@ -48,8 +43,17 @@ handle_input_event(
         }
     }
 
-    // TODO: Actually send the input to a window
+    struct lensd_ctx *ctx;
+    ctx = lensd_ctx_lock_focus();
+    if(ctx == NULL) {
+        return 0;
+    }
 
+    lensd_ctx_try_send_input(
+            ctx,
+            evt);
+
+    lensd_ctx_unlock_focus();
     return 0;
 }
 

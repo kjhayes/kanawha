@@ -5,6 +5,7 @@
 #include <unistd.h>
 #include <kanawha/syscall.h>
 
+#include "ctx.h"
 #include "display.h"
 #include "input.h"
 #include "util.h"
@@ -36,6 +37,7 @@ int main(int argc, const char **argv)
     lensd_running = 1;
 
     lens_init(); 
+    ctxs_init();
     display_init();
     input_init();
 
@@ -54,6 +56,12 @@ int main(int argc, const char **argv)
             continue;
         }
         INFO("accepted client!\n");
+
+        res = lensd_ctx_register(client);
+        if(res) {
+            ERROR("failed to register context for client window!\n");
+            break;
+        }
 
         struct paint_matte *matte = lens_client_matte(client);
         if(matte == NULL) {
@@ -79,6 +87,7 @@ int main(int argc, const char **argv)
 
     input_deinit();
     display_deinit();
+    ctxs_deinit();
     lens_deinit();
 
     return 0;
