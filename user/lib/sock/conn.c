@@ -8,7 +8,7 @@
 #include <semaphore.h>
 
 struct conn_ctrl {
-    enum {
+    volatile enum {
         SOCK_CONN_UNINIT = 0,
         SOCK_CONN_INIT   = 0x50CC,
     } status;
@@ -32,6 +32,7 @@ struct sock_buffer
 
 struct sock_conn {
     int fd;
+
     struct conn_ctrl *ctrl;
 
     struct sock_buffer buffers[SOCK_CONN_MAX_BUFFERS];

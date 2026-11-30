@@ -27,7 +27,7 @@
 #define LENS_CONN_INPUT_BUFFER_INDEX (3)
 
 struct lens_ctrl {
-    enum {
+    volatile enum {
         LENS_CONN_STATUS_UNINIT = 0,
         LENS_CONN_STATUS_INITIALIZING,
         LENS_CONN_STATUS_INIT,

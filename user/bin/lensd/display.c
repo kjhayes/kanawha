@@ -135,7 +135,6 @@ display_callback_clear(
         return -EINVAL;
     }
     paint_matte_fill_rgba(matte, 0xFF, 0xFF, 0xFF, 0xFF);
-    kfb_flush(disp->fb);
     return 0;
 }
 
@@ -176,7 +175,6 @@ display_callback_blit_matte(
             state->width,
             state->height);
 
-    kfb_flush(disp->fb);
     return 0;
 }
 

@@ -10,6 +10,7 @@
 #include "input.h"
 #include "util.h"
 #include "render.h"
+#include "mouse.h"
 
 int lensd_running = 1;
 int lensd_verbose = 1;
@@ -38,6 +39,7 @@ int main(int argc, const char **argv)
     lensd_running = 1;
 
     lens_init(); 
+    mouse_init();
     ctxs_init();
     display_init();
     input_init();
@@ -91,6 +93,7 @@ int main(int argc, const char **argv)
     input_deinit();
     display_deinit();
     ctxs_deinit();
+    mouse_deinit();
     lens_deinit();
 
     return 0;

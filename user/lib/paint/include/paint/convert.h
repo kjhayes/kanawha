@@ -135,6 +135,30 @@ paint_convert_pixel_to_rgba(
         b = ((uint8_t *)data)[2];
         a = 0xFF;
         break;
+    case GFX_FORMAT_MONO8:
+        r = ((uint8_t *)data)[0];
+        g = ((uint8_t *)data)[0];
+        b = ((uint8_t *)data)[0];
+        a = 0xFF;
+        break;
+    case GFX_FORMAT_MONO16:
+        r = (((uint16_t *)data)[0])>>8;
+        g = (((uint16_t *)data)[0])>>8;
+        b = (((uint16_t *)data)[0])>>8;
+        a = 0xFF;
+        break;
+    case GFX_FORMAT_MONO32:
+        r = (((uint32_t *)data)[0])>>24;
+        g = (((uint32_t *)data)[0])>>24;
+        b = (((uint32_t *)data)[0])>>24;
+        a = 0xFF;
+        break;
+    case GFX_FORMAT_MONO64:
+        r = (((uint64_t *)data)[0])>>56;
+        g = (((uint64_t *)data)[0])>>56;
+        b = (((uint64_t *)data)[0])>>56;
+        a = 0xFF;
+        break;
     case GFX_FORMAT_BYTE_R1G1B1I1:
         tmp_byte = *(uint8_t *)data;
         r = ((tmp_byte >> 0) & 1);

@@ -8,4 +8,5 @@ obj-y += \
 	display.o \
 	input.o \
 	render.o \
+	mouse.o \
 

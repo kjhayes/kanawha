@@ -15,6 +15,7 @@ $(shell mkdir -p $(USER_BIN_OUTPUT_DIR))
 USER_COMMON_FLAGS += \
 	-ffreestanding \
 	-I$(SYSROOT_INCLUDE_DIR) \
+	$(subst ",,$(CONFIG_OPT_FLAGS)) \
 
 USER_COMMON_FLAGS += -g
 

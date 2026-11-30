@@ -2,6 +2,7 @@
 #include "util.h"
 #include "ctx.h"
 #include "display.h"
+#include "mouse.h"
 #include <stdlib.h>
 #include <unistd.h>
 #include <threads.h>
@@ -23,17 +24,39 @@ render_ctx_callback(
             x,
             y,
             width,
-            height);
-            
+            height); 
+}
+
+static int
+render_mouse(void)
+{
+    struct paint_matte *matte = mouse_matte();
+    if(matte == NULL) {
+        return 0;
+    }
+    double x = mouse_x_pos();
+    double y = mouse_y_pos();
+    double width = mouse_width();
+    double height = mouse_height();
+    display_blit_relative(
+            matte,
+            x,
+            y,
+            width,
+            height); 
+    return 0;
 }
 
 static int
 render_thread_main(void *state)
 {
     while(lensd_running) {
+        display_clear_all();
         lensd_ctx_back_to_front(
                 render_ctx_callback,
                 NULL);
+        render_mouse();
+        display_flush_all();
         // Sleep for 10 ms
         usleep(10000);
     }

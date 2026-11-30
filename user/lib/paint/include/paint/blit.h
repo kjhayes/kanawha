@@ -17,13 +17,48 @@
 extern const char PAINT_ASCII_DOWNSAMPLE_TABLE[512];
 
 __always_inline
+static inline int
+paint_blit_pixel(
+        unsigned long to_format,
+        void *to_data,
+        unsigned long from_format,
+        void *from_data)
+{
+    int res;
+    uint32_t rgba;
+    res = paint_convert_pixel_to_rgba(
+            from_format,
+            from_data,
+            &rgba);
+    if(res) {
+        return res;
+    }
+
+    if((rgba & 0xFF000000U) == 0) {
+        // This is fully transparent
+        // TODO: Blending
+        return 0;
+    }
+
+    res = paint_convert_pixel_from_rgba(
+            rgba,
+            to_format,
+            to_data);
+    if(res) {
+        return res;
+    }
+
+    return 0;
+}
+
+__always_inline
 static inline void *
 paint_get_pixel_loc(
         void *buffer,
-        size_t buflen,
-        struct gfx_layout *layout,
-        unsigned long x,
-        unsigned long y)
+        const size_t buflen,
+        const struct gfx_layout *layout,
+        const unsigned long x,
+        const unsigned long y)
 {
     if(x >= layout->width || y >= layout->height) {
         return NULL;
@@ -54,14 +89,14 @@ __always_inline
 static inline int
 paint_sample(
         void *to_pixel,
-        unsigned long to_pixel_format,
+        const unsigned long to_pixel_format,
         void *from_buffer,
-        size_t from_buflen,
-        size_t from_offset_x,
-        size_t from_offset_y,
-        size_t from_width,
-        size_t from_height,
-        struct gfx_layout *from_layout)
+        const size_t from_buflen,
+        const size_t from_offset_x,
+        const size_t from_offset_y,
+        const size_t from_width,
+        const size_t from_height,
+        const struct gfx_layout *from_layout)
 {
     // Do the simplest thing and sample the top left
     // pixel only 
@@ -78,7 +113,7 @@ paint_sample(
         if(from_pixel == NULL) {
             return -EINVAL;
         }
-        return paint_convert_pixel(
+        return paint_blit_pixel(
                 to_pixel_format,
                 to_pixel,
                 from_layout->format,
@@ -100,7 +135,7 @@ paint_sample(
         if(from_pixel == NULL) {
             rgba_grid[fxi + (fyi * from_width)] = 0;
         } else {
-            res = paint_convert_pixel(
+            res = paint_blit_pixel(
                     GFX_FORMAT_RGBA32,
                     &rgba_grid[fxi + (fyi * from_width)],
                     from_layout->format,
@@ -219,7 +254,7 @@ paint_sample(
 
     uint32_t final_rgba = (r<<0) | (g<<8) | (b<<16) | (a<<24);
 
-    return paint_convert_pixel(
+    return paint_blit_pixel(
             to_pixel_format,
             to_pixel,
             GFX_FORMAT_RGBA32,
@@ -230,21 +265,21 @@ __always_inline
 static inline int
 paint_raw_blit_with_transform(
         void *to,
-        size_t to_len,
-        size_t to_width,
-        size_t to_height,
-        ssize_t to_offset_x,
-        ssize_t to_offset_y,
-        struct gfx_layout *to_layout,
+        const size_t to_len,
+        const size_t to_width,
+        const size_t to_height,
+        const ssize_t to_offset_x,
+        const ssize_t to_offset_y,
+        const struct gfx_layout *to_layout,
         void *from,
-        size_t from_len,
-        size_t from_width,
-        size_t from_height,
-        ssize_t from_offset_x,
-        ssize_t from_offset_y,
-        struct gfx_layout *from_layout,
+        const size_t from_len,
+        const size_t from_width,
+        const size_t from_height,
+        const ssize_t from_offset_x,
+        const ssize_t from_offset_y,
+        const struct gfx_layout *from_layout,
         void *xform_state,
-        int(*xform)(void *pix, unsigned long format, void *state)
+        const int(*xform)(void *pix, unsigned long format, void *state)
         )
 {
     double prop_w = ((double)1.0 / to_width);
@@ -335,19 +370,19 @@ __always_inline
 static inline int
 paint_raw_blit(
          void *to,
-         size_t to_len,
-         size_t to_width,
-         size_t to_height,
-         ssize_t to_off_x,
-         ssize_t to_off_y,
-         struct gfx_layout *to_layout,
+         const size_t to_len,
+         const size_t to_width,
+         const size_t to_height,
+         const ssize_t to_off_x,
+         const ssize_t to_off_y,
+         const struct gfx_layout *to_layout,
          void *from,
-         size_t from_len,
-         size_t from_width,
-         size_t from_height,
-         ssize_t from_off_x,
-         ssize_t from_off_y,
-         struct gfx_layout *from_layout)
+         const size_t from_len,
+         const size_t from_width,
+         const size_t from_height,
+         const ssize_t from_off_x,
+         const ssize_t from_off_y,
+         const struct gfx_layout *from_layout)
 {
     return paint_raw_blit_with_transform(
             to,
@@ -372,17 +407,17 @@ __always_inline
 static inline int
 paint_raw_fill_pixel(
          void *to,
-         size_t to_len,
-         size_t to_width,
-         size_t to_height,
-         ssize_t to_off_x,
-         ssize_t to_off_y,
-         struct gfx_layout *to_layout,
+         const size_t to_len,
+         const size_t to_width,
+         const size_t to_height,
+         const ssize_t to_off_x,
+         const ssize_t to_off_y,
+         const struct gfx_layout *to_layout,
          void *pixel_data,
-         unsigned long pixel_data_len,
-         unsigned long format)
+         const unsigned long pixel_data_len,
+         const unsigned long format)
 {
-    struct gfx_layout pixel_layout = {
+    const struct gfx_layout pixel_layout = {
         .order = GFX_ORDER_ROW_MAJOR,
         .width = 1,
         .height = 1,
@@ -412,16 +447,16 @@ __always_inline
 static inline int
 paint_raw_fill_rgba(
          void *to,
-         size_t to_len,
-         size_t to_width,
-         size_t to_height,
-         ssize_t to_off_x,
-         ssize_t to_off_y,
-         struct gfx_layout *to_layout,
-         uint8_t r,
-         uint8_t g,
-         uint8_t b,
-         uint8_t a)
+         const size_t to_len,
+         const size_t to_width,
+         const size_t to_height,
+         const ssize_t to_off_x,
+         const ssize_t to_off_y,
+         const struct gfx_layout *to_layout,
+         const uint8_t r,
+         const uint8_t g,
+         const uint8_t b,
+         const uint8_t a)
 {
     uint8_t rgba[4] = {
         r, g, b, a

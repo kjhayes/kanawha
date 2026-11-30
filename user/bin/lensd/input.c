@@ -1,6 +1,7 @@
 
 #include "util.h"
 #include "ctx.h"
+#include "mouse.h"
 #include <kanawha/input.h>
 #include <stdio.h>
 #include <errno.h>
@@ -42,6 +43,8 @@ handle_input_event(
                 break;
         }
     }
+
+    mouse_handle_event(evt);
 
     struct lensd_ctx *ctx;
     ctx = lensd_ctx_lock_focus();
