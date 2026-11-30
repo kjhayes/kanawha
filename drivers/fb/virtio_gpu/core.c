@@ -34,8 +34,30 @@ static struct fb_mode_info virtio_gpu_mode_0_info = {
         },
 };
 
+static struct fb_mode_info virtio_gpu_mode_1_info = {
+    .buffer_size = 1920 * 1080 * 4,
+    .layer_count = 1,
+    .layer_infos =
+        {
+            {
+                .layout =
+                    {
+                        .format = GFX_FORMAT_RGBA32,
+                        .order = GFX_ORDER_ROW_MAJOR,
+                        .width = 1920,
+                        .height = 1080,
+                        .offset = 0,
+                        .stride = 4,
+                    },
+            },
+        },
+};
+
+
+
 static struct fb_mode_info *virtio_gpu_mode_list[] = {
     &virtio_gpu_mode_0_info,
+    &virtio_gpu_mode_1_info,
 };
 
 #define VIRTIO_GPU_MODE_COUNT                                                  \

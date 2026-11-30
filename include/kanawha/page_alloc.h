@@ -8,7 +8,7 @@
 #include <kanawha/types.h>
 
 #define PAGE_ALLOC_MIN_ORDER 9
-#define PAGE_ALLOC_MAX_ORDER 21
+#define PAGE_ALLOC_MAX_ORDER 30
 
 #define PAGE_ALLOC_16BIT (1UL << 0)
 #define PAGE_ALLOC_32BIT (1UL << 1)
