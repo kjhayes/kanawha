@@ -34,11 +34,11 @@ paint_blit_pixel(
         return res;
     }
 
-    if((rgba & 0xFF000000U) == 0) {
-        // This is fully transparent
-        // TODO: Blending
-        return 0;
-    }
+    //if((rgba & 0xFF000000U) == 0) {
+    //    // This is fully transparent
+    //    // TODO: Blending
+    //    return 0;
+    //}
 
     res = paint_convert_pixel_from_rgba(
             rgba,

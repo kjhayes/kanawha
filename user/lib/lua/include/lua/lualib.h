@@ -54,6 +54,9 @@ LUAMOD_API int (luaopen_table) (lua_State *L);
 #define LUA_UTF8LIBK	(LUA_TABLIBK << 1)
 LUAMOD_API int (luaopen_utf8) (lua_State *L);
 
+#define LUA_LENSLIBNAME	"lens"
+#define LUA_LENSLIBK	(LUA_TABLIBK << 1)
+LUAMOD_API int (luaopen_lens) (lua_State *L);
 
 /* open selected libraries */
 LUALIB_API void (luaL_openselectedlibs) (lua_State *L, int load, int preload);

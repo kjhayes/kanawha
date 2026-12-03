@@ -9,7 +9,8 @@ struct sock_socket *lens_socket = NULL;
 int lens_init(void)
 {
     if(lens_socket != NULL) {
-        return -EINVAL;
+        // Already done
+        return 0;
     }
     lens_socket = sock_open_env_socket("LENSD_SOCKET");
     if(lens_socket == NULL) {
@@ -21,7 +22,8 @@ int lens_deinit(void)
 {
     int res;
     if(lens_socket == NULL) {
-        return -EINVAL;
+        // Already done
+        return 0;
     }
     res = sock_close_socket(lens_socket);
     if(res) {

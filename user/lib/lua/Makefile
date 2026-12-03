@@ -38,3 +38,6 @@ obj-y += \
 	lutf8lib.o \
 	linit.o
 
+obj-y += \
+	llenslib.o
+

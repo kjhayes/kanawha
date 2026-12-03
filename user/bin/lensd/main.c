@@ -59,7 +59,6 @@ int main(int argc, const char **argv)
             ERROR("failed to accept client!\n");
             continue;
         }
-        INFO("accepted client!\n");
 
         res = lensd_ctx_register(client);
         if(res) {

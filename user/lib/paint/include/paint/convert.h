@@ -63,7 +63,7 @@ paint_convert_pixel_to_rgba(
     uint8_t r = 0;
     uint8_t g = 0;
     uint8_t b = 0;
-    uint8_t a = 0;
+    uint8_t a = 0xFF;
     switch(format)
     {
     case GFX_FORMAT_RGBA32:
