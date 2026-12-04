@@ -20,11 +20,15 @@
 #define LENS_MAX_MODE_LAYERS ((0x1000-32) / sizeof(struct gfx_layout))
 
 #define LENS_INPUT_MSGBUF_SLOTS 0x80
+#define LENS_SERVER_MSGBUF_SLOTS 0x80
+#define LENS_WINDOW_MSGBUF_SLOTS 0x80
 
 #define LENS_CONN_CTRL_BUFFER_INDEX (0)
 #define LENS_CONN_MODE_BUFFER_INDEX (1)
 #define LENS_CONN_FRAME_BUFFER_INDEX (2)
 #define LENS_CONN_INPUT_BUFFER_INDEX (3)
+#define LENS_CONN_SERVER_MAILBOX_BUFFER_INDEX (4)
+#define LENS_CONN_WINDOW_MAILBOX_BUFFER_INDEX (5)
 
 struct lens_ctrl {
     volatile enum {
@@ -57,6 +61,9 @@ struct lens_conn {
     struct paint_matte *matte;
 
     struct sock_msgbuf *input_buffer;
+
+    struct sock_msgbuf *server_mailbox;
+    struct sock_msgbuf *window_mailbox;
 };
 
 static inline struct lens_conn *
@@ -257,6 +264,51 @@ lens_conn_load_frame_buffer(
 }
 
 static inline int
+lens_conn_unload_mailboxes(
+        struct lens_conn *conn)
+{
+    if(conn->server_mailbox != NULL) {
+        sock_close_msgbuf(conn->server_mailbox);
+        conn->server_mailbox = NULL;
+    }
+    if(conn->window_mailbox != NULL) {
+        sock_close_msgbuf(conn->window_mailbox);
+        conn->window_mailbox = NULL;
+    }
+    return 0;
+}
+static inline int
+lens_conn_load_mailboxes(
+        struct lens_conn *conn)
+{
+    if(conn->server_mailbox != NULL || conn->window_mailbox != NULL)
+    {
+        lens_conn_unload_mailboxes(conn);
+    }
+
+    conn->server_mailbox =
+        sock_open_msgbuf(
+                conn->conn,
+                LENS_CONN_SERVER_MAILBOX_BUFFER_INDEX,
+                sizeof(struct input_event));
+    if(conn->server_mailbox == NULL) {
+        return -ENOMEM;
+    }
+    conn->window_mailbox =
+        sock_open_msgbuf(
+                conn->conn,
+                LENS_CONN_WINDOW_MAILBOX_BUFFER_INDEX,
+                sizeof(struct input_event));
+    if(conn->window_mailbox == NULL) {
+        sock_close_msgbuf(conn->server_mailbox);
+        conn->server_mailbox = NULL;
+        return -ENOMEM;
+    }
+
+    return 0;
+}
+
+static inline int
 lens_conn_unload_input_buffer(
         struct lens_conn *conn)
 {
@@ -321,9 +373,23 @@ lens_conn_load_config(
         return res;
     }
 
+    conn->server_mailbox = NULL;
+    conn->window_mailbox = NULL;
+    res = lens_conn_load_mailboxes(conn);
+    if(res) {
+        lens_conn_unload_input_buffer(conn);
+        lens_conn_unload_frame_buffer(conn);
+        lens_conn_unload_mode_buffer(conn);
+        lens_conn_unload_ctrl_buffer(conn);
+        return res;
+    }
+
+
+
     conn->matte = NULL;
     res = lens_conn_load_matte(conn);
     if(res) {
+        lens_conn_unload_mailboxes(conn);
         lens_conn_unload_input_buffer(conn);
         lens_conn_unload_frame_buffer(conn);
         lens_conn_unload_mode_buffer(conn);
@@ -338,6 +404,7 @@ lens_conn_unload_config(
         struct lens_conn *conn)
 {
     lens_conn_unload_matte(conn);
+    lens_conn_unload_mailboxes(conn);
     lens_conn_unload_input_buffer(conn);
     lens_conn_unload_frame_buffer(conn);
     lens_conn_unload_mode_buffer(conn);
@@ -401,7 +468,29 @@ lens_conn_accept(void)
             conn->conn,
             LENS_CONN_INPUT_BUFFER_INDEX,
             sizeof(struct input_event),
+            LENS_SERVER_MSGBUF_SLOTS);
+    if(res) {
+        sock_close_conn(conn->conn);
+        lens_conn_free(conn);
+        return NULL;
+    }
+
+    res = sock_configure_msgbuf(
+            conn->conn,
+            LENS_CONN_SERVER_MAILBOX_BUFFER_INDEX,
+            sizeof(lens_notify_t),
             LENS_INPUT_MSGBUF_SLOTS);
+    if(res) {
+        sock_close_conn(conn->conn);
+        lens_conn_free(conn);
+        return NULL;
+    }
+
+    res = sock_configure_msgbuf(
+            conn->conn,
+            LENS_CONN_WINDOW_MAILBOX_BUFFER_INDEX,
+            sizeof(lens_notify_t),
+            LENS_WINDOW_MSGBUF_SLOTS);
     if(res) {
         sock_close_conn(conn->conn);
         lens_conn_free(conn);
