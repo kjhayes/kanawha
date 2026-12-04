@@ -10,10 +10,21 @@
 
 struct usb_hid_report
 {
-    uint8_t modifiers;
-    uint8_t __resv;
-    uint8_t keys[6];
+    union {
+        struct {
+            uint8_t modifiers;
+            uint8_t __resv;
+            uint8_t keys[6];
+        } kbd;
+        struct {
+            uint8_t buttons;
+            int8_t dx;
+            int8_t dy;
+        } mouse;
+    };
 } __packed;
+
+ASSERT_TYPE_SIZE(struct usb_hid_report, 8);
 
 struct usb_hid
 {
@@ -21,6 +32,11 @@ struct usb_hid
     struct periodic_tasklet *poll_event;
 
     struct input_dev input_dev;
+
+    enum {
+        USB_HID_TYPE_KEYBOARD,
+        USB_HID_TYPE_MOUSE,
+    } type;
 
     char name[USB_HID_NAMEBUFLEN];
 
@@ -196,10 +212,28 @@ usb_hid_handle_key_pressed(struct usb_hid *hid, uint8_t key)
     input_driver_enqueue_event(&hid->input_dev, &evt);
 }
 
-static int
-usb_hid_handle_polled_report(struct usb_hid *hid, struct usb_hid_report *report)
+static void
+usb_hid_handle_mouse_delta(
+        struct usb_hid *hid,
+        int dx,
+        int dy)
 {
-    uint8_t mod_delta = report->modifiers ^ hid->report.modifiers;
+    if(dx == 0 && dy == 0) {
+        return;
+    }
+    struct input_event evt = {0};
+    evt.type = INPUT_EVT_MOUSE;
+    evt.mouse_delta_x = dx;
+    evt.mouse_delta_y = -dy;
+    input_driver_enqueue_event(&hid->input_dev, &evt);
+}
+
+static int
+usb_hid_keyboard_handle_polled_report(
+        struct usb_hid *hid,
+        struct usb_hid_report *report)
+{
+    uint8_t mod_delta = report->kbd.modifiers ^ hid->report.kbd.modifiers;
     if(mod_delta != 0)
     {
         const input_key_t modifier_keys[8] = {
@@ -220,7 +254,7 @@ usb_hid_handle_polled_report(struct usb_hid *hid, struct usb_hid_report *report)
                 struct input_event evt = {0};
                 evt.key = modifier_keys[i];
                 evt.type = INPUT_EVT_KEY;
-                if(mask & report->modifiers)
+                if(mask & report->kbd.modifiers)
                 {
                     // Press
                     evt.motion = INPUT_MOTION_PRESSED;
@@ -239,14 +273,14 @@ usb_hid_handle_polled_report(struct usb_hid *hid, struct usb_hid_report *report)
     for(int i = 0; i < 6; i++)
     {
         int was_released = 1;
-        uint8_t key = hid->report.keys[i];
+        uint8_t key = hid->report.kbd.keys[i];
         if(key == 0)
         {
             continue;
         }
         for(int j = 0; j < 6; j++)
         {
-            if(report->keys[j] == key)
+            if(report->kbd.keys[j] == key)
             {
                 was_released = 0;
                 break;
@@ -262,14 +296,14 @@ usb_hid_handle_polled_report(struct usb_hid *hid, struct usb_hid_report *report)
     for(int i = 0; i < 6; i++)
     {
         int was_pressed = 1;
-        uint8_t key = report->keys[i];
+        uint8_t key = report->kbd.keys[i];
         if(key == 0)
         {
             continue;
         }
         for(int j = 0; j < 6; j++)
         {
-            if(hid->report.keys[j] == key)
+            if(hid->report.kbd.keys[j] == key)
             {
                 was_pressed = 0;
                 break;
@@ -283,6 +317,18 @@ usb_hid_handle_polled_report(struct usb_hid *hid, struct usb_hid_report *report)
 
     hid->report = *report;
 
+    return 0;
+}
+
+static int
+usb_hid_mouse_handle_polled_report(
+        struct usb_hid *hid,
+        struct usb_hid_report *report)
+{
+    int dx = report->mouse.dx;
+    int dy = report->mouse.dy;
+    usb_hid_handle_mouse_delta(hid, dx, dy);
+    hid->report = *report;
     return 0;
 }
 
@@ -317,7 +363,17 @@ usb_hid_poll_callback(void *_hid)
     }
 
     struct usb_hid_report *report = dma_virt_addr(hid->report_dma);
-    res = usb_hid_handle_polled_report(hid, report);
+
+    switch(hid->type) {
+        case USB_HID_TYPE_KEYBOARD:
+            res = usb_hid_keyboard_handle_polled_report(hid, report);
+            break;
+        case USB_HID_TYPE_MOUSE:
+            res = usb_hid_mouse_handle_polled_report(hid, report);
+            break;
+        default:
+            return;
+    }
     if(res)
     {
         wprintk("USB HID: Failed to handle polled report! (err=%s)\n",
@@ -333,6 +389,15 @@ usb_hid_driver_probe_interface(struct usb_interface_driver *driver,
     if(interface->usb_id.class != 0x3)
     {
         return -EINVAL;
+    }
+    switch(interface->usb_id.protocol) {
+        case 0x01: // Keyboard
+        case 0x02: // Mouse
+            break;
+        default:
+            wprintk("USB HID Device: Unsupported Protocol %d\n",
+                    (int)interface->usb_id.protocol);
+            return -EINVAL;
     }
     switch(interface->usb_id.subclass)
     {
@@ -386,10 +451,47 @@ usb_hid_driver_init_interface(struct usb_interface_driver *driver,
     hid->interface = interface;
     interface->driver_priv_state = hid;
 
-    static unsigned int global_id = 0;
-    snprintk(hid->name, USB_HID_NAMEBUFLEN, "usb-hid-%u", global_id);
+    switch(interface->usb_id.protocol) {
+        case 0x01:
+            hid->type = USB_HID_TYPE_KEYBOARD;
+            break;
+        case 0x02:
+            hid->type = USB_HID_TYPE_MOUSE;
+            break;
+        default:
+            kfree(hid);
+            return -EINVAL;
+    }
+
+    unsigned long id;
+    const char *type_str = "hid";
+    switch(hid->type) {
+        case USB_HID_TYPE_KEYBOARD:
+        {
+            type_str = "kbd";
+            static unsigned long global_id = 0;
+            id = global_id;
+            global_id++;
+            break;
+        }
+        case USB_HID_TYPE_MOUSE:
+        {
+            type_str = "mouse";
+            static unsigned long global_id = 0;
+            id = global_id;
+            global_id++;
+            break;
+        }
+        default:
+        {
+            static unsigned long global_id = 0;
+            id = global_id;
+            global_id++;
+        }
+    }
+
+    snprintk(hid->name, USB_HID_NAMEBUFLEN, "usb-%s-%lu", type_str, id);
     hid->name[USB_HID_NAMEBUFLEN - 1] = '\0';
-    global_id++;
 
     res = dma_alloc(sizeof(struct usb_hid_report),
                     alignof(struct usb_hid_report),
