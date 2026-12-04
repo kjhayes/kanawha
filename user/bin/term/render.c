@@ -3,7 +3,6 @@
 #include "font.h"
 #include "term.h"
 #include <kanawha/gfx.h>
-#include <kfb/kfb.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,44 +22,44 @@ render_graphical_glyph(size_t x,
     char c = terminal_data.character_buffer[x + (y * tdata->width)];
     color_t fg_color = terminal_data.fg_color_buffer[x + (y * tdata->width)];
     color_t bg_color = terminal_data.bg_color_buffer[x + (y * tdata->width)];
-    struct kfb_image *fg_img = fdata->glyphs[c].fg;
-    struct kfb_image *bg_img = fdata->glyphs[c].bg;
-    if(tdata->cursor_visible && (x == tdata->cursor_x && y == tdata->cursor_y))
-    {
-        color_t temp = fg_color;
-        fg_color = bg_color;
-        bg_color = temp;
-    }
-    size_t offset_x = (x * layer_width) / tdata->width;
-    size_t offset_y = (y * layer_height) / tdata->height;
-    kfb_rgba_t kfb_fg_color = {
-        .r = fg_color.r,
-        .g = fg_color.g,
-        .b = fg_color.b,
-        .a = fg_color.a,
-    };
-    kfb_rgba_t kfb_bg_color = {
-        .r = bg_color.r,
-        .g = bg_color.g,
-        .b = bg_color.b,
-        .a = bg_color.a,
-    };
-    kfb_blit_image_brightness_as_color(buffer,
-                                       layer_width / tdata->width,
-                                       layer_height / tdata->height,
-                                       offset_x,
-                                       offset_y,
-                                       layout,
-                                       fg_img,
-                                       kfb_fg_color);
-    kfb_blit_image_brightness_as_color(buffer,
-                                       layer_width / tdata->width,
-                                       layer_height / tdata->height,
-                                       offset_x,
-                                       offset_y,
-                                       layout,
-                                       bg_img,
-                                       kfb_bg_color);
+//    struct kfb_image *fg_img = fdata->glyphs[c].fg;
+//    struct kfb_image *bg_img = fdata->glyphs[c].bg;
+//    if(tdata->cursor_visible && (x == tdata->cursor_x && y == tdata->cursor_y))
+//    {
+//        color_t temp = fg_color;
+//        fg_color = bg_color;
+//        bg_color = temp;
+//    }
+//    size_t offset_x = (x * layer_width) / tdata->width;
+//    size_t offset_y = (y * layer_height) / tdata->height;
+//    kfb_rgba_t kfb_fg_color = {
+//        .r = fg_color.r,
+//        .g = fg_color.g,
+//        .b = fg_color.b,
+//        .a = fg_color.a,
+//    };
+//    kfb_rgba_t kfb_bg_color = {
+//        .r = bg_color.r,
+//        .g = bg_color.g,
+//        .b = bg_color.b,
+//        .a = bg_color.a,
+//    };
+//    kfb_blit_image_brightness_as_color(buffer,
+//                                       layer_width / tdata->width,
+//                                       layer_height / tdata->height,
+//                                       offset_x,
+//                                       offset_y,
+//                                       layout,
+//                                       fg_img,
+//                                       kfb_fg_color);
+//    kfb_blit_image_brightness_as_color(buffer,
+//                                       layer_width / tdata->width,
+//                                       layer_height / tdata->height,
+//                                       offset_x,
+//                                       offset_y,
+//                                       layout,
+//                                       bg_img,
+//                                       kfb_bg_color);
 }
 
 static inline void

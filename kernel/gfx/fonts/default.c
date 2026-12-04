@@ -14,6 +14,7 @@ struct font kanawha_default_font = {
             .height = 8,
             .offset = 0,
             .stride = 1,
+            .linestride = 8,
         },
     .num_chars = 256,
     .char_byte_stride = 8,

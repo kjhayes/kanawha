@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <paint/image.h>
 
 #define GLYPH_FORMAT GFX_FORMAT_RGBA32
 
@@ -54,8 +55,8 @@ load_font_from_buffer(void *buffer, size_t buflen)
 
     for(size_t i = 0; i < fdata->num_glyphs; i++)
     {
-        struct kfb_image *fg_img = malloc(sizeof(struct kfb_image));
-        struct kfb_image *bg_img = malloc(sizeof(struct kfb_image));
+        struct paint_image *fg_img = malloc(sizeof(struct paint_image));
+        struct paint_image *bg_img = malloc(sizeof(struct paint_image));
         color_t *fg_pixel_data =
             malloc(sizeof(color_t) * fdata->width * fdata->height);
         color_t *bg_pixel_data =
@@ -230,8 +231,8 @@ load_default_font(void)
         uint8_t *c_bytes;
         c_bytes = ((uint8_t*)kanawha_default_font_data + (i*8));
         struct glyph_data *g = &fdata->glyphs[i];
-        g->bg = malloc(sizeof(struct kfb_image));
-        g->fg = malloc(sizeof(struct kfb_image));
+        g->bg = malloc(sizeof(struct paint_image));
+        g->fg = malloc(sizeof(struct paint_image));
         color_t *fg_pixel_data = malloc(sizeof(color_t) * 8 * 8);
         color_t *bg_pixel_data = malloc(sizeof(color_t) * 8 * 8);
         if(g->bg == NULL || g->fg == NULL || fg_pixel_data == NULL || bg_pixel_data == NULL) {

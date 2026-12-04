@@ -17,6 +17,7 @@ static struct gfx_layout default_mouse_layout = {
     .height = 12,
     .offset = 0,
     .stride = 4,
+    .linestride = 4 * 12,
     .format = GFX_FORMAT_RGBA32,
 };
 

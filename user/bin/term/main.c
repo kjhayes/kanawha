@@ -5,7 +5,6 @@
 #include <kanawha/file.h>
 #include <kanawha/spawn.h>
 #include <kanawha/syscall.h>
-#include <kfb/kfb.h>
 #include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -265,35 +264,14 @@ main(int argc, const char **argv)
     struct render_ctx *render = NULL;
     struct input_ctx *input_for_shell = NULL;
 
-    if(fb_path != NULL)
-    {
-        struct kfb_framebuffer *fb = kfb_open_framebuffer(fb_path);
-        if(fb == NULL)
-        {
-            fprintf(stderr, "Failed to open framebuffer: \"%s\"!\n", fb_path);
-            exit(EXIT_FAILURE);
-        }
-
-        res = kfb_set_current_mode(fb, mode);
-        if(res)
-        {
-            fprintf(stderr, "Failed to set framebuffer mode to %d!\n", mode);
-            exit(EXIT_FAILURE);
-        }
-        render = create_fb_render_ctx(fb, layer);
-        input_for_shell = create_file_input_ctx(stdin);
+    lens_init();
+    l_window = lens_open_window();
+    if(l_window == NULL) {
+        fprintf(stderr, "term: failed to create window!\n");
+        exit(EXIT_FAILURE);
     }
-    else
-    {
-        lens_init();
-        l_window = lens_open_window();
-        if(l_window == NULL) {
-            fprintf(stderr, "term: failed to create window!\n");
-            exit(EXIT_FAILURE);
-        }
-        render = create_lens_render_ctx(l_window);
-        input_for_shell = create_lens_input_ctx(l_window);
-    }
+    render = create_lens_render_ctx(l_window);
+    input_for_shell = create_lens_input_ctx(l_window);
 
     if(input_for_shell == NULL)
     {

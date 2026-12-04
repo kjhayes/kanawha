@@ -25,6 +25,7 @@ static struct gfx_layout default_layers[] = {
         .order = GFX_ORDER_ROW_MAJOR,
         .format = GFX_FORMAT_RGBA32,
         .stride = 4,
+        .linestride = 4 * DEFAULT_WIDTH,
         .offset = 0,
         .width = DEFAULT_WIDTH,
         .height = DEFAULT_HEIGHT,

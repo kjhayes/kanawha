@@ -7,233 +7,6 @@
 #include <kanawha/stddef.h>
 #include <kanawha/string.h>
 
-// Use FB_FORMAT_RGBA as a "lingua franca"
-static inline int
-gfx_convert_to_rgba(unsigned long format,
-                    void *data,
-                    size_t bitoffset,
-                    uint8_t *rgba_out)
-{
-    uint8_t r = 0;
-    uint8_t g = 0;
-    uint8_t b = 0;
-    uint8_t a = 0;
-    switch(format)
-    {
-    case GFX_FORMAT_RGBA32:
-        *(uint32_t *)rgba_out = *(uint32_t *)data;
-        return 0;
-    case GFX_FORMAT_RBGA32:
-        r = ((uint8_t *)data)[0];
-        b = ((uint8_t *)data)[1];
-        g = ((uint8_t *)data)[2];
-        a = ((uint8_t *)data)[3];
-        break;
-    case GFX_FORMAT_BRGA32:
-        b = ((uint8_t *)data)[0];
-        r = ((uint8_t *)data)[1];
-        g = ((uint8_t *)data)[2];
-        a = ((uint8_t *)data)[3];
-        break;
-    case GFX_FORMAT_BGRA32:
-        b = ((uint8_t *)data)[0];
-        g = ((uint8_t *)data)[1];
-        r = ((uint8_t *)data)[2];
-        a = ((uint8_t *)data)[3];
-        break;
-    case GFX_FORMAT_GBRA32:
-        g = ((uint8_t *)data)[0];
-        b = ((uint8_t *)data)[1];
-        r = ((uint8_t *)data)[2];
-        a = ((uint8_t *)data)[3];
-        break;
-    case GFX_FORMAT_GRBA32:
-        g = ((uint8_t *)data)[0];
-        r = ((uint8_t *)data)[1];
-        b = ((uint8_t *)data)[2];
-        a = ((uint8_t *)data)[3];
-        break;
-    case GFX_FORMAT_RGB24:
-        r = ((uint8_t *)data)[0];
-        g = ((uint8_t *)data)[1];
-        b = ((uint8_t *)data)[2];
-        a = 0xFF;
-        break;
-    case GFX_FORMAT_RBG24:
-        r = ((uint8_t *)data)[0];
-        b = ((uint8_t *)data)[1];
-        g = ((uint8_t *)data)[2];
-        a = 0xFF;
-        break;
-    case GFX_FORMAT_BRG24:
-        b = ((uint8_t *)data)[0];
-        r = ((uint8_t *)data)[1];
-        g = ((uint8_t *)data)[2];
-        a = 0xFF;
-        break;
-    case GFX_FORMAT_BGR24:
-        b = ((uint8_t *)data)[0];
-        g = ((uint8_t *)data)[1];
-        r = ((uint8_t *)data)[2];
-        a = 0xFF;
-        break;
-    case GFX_FORMAT_GBR24:
-        g = ((uint8_t *)data)[0];
-        b = ((uint8_t *)data)[1];
-        r = ((uint8_t *)data)[2];
-        a = 0xFF;
-        break;
-    case GFX_FORMAT_GRB24:
-        g = ((uint8_t *)data)[0];
-        r = ((uint8_t *)data)[1];
-        b = ((uint8_t *)data)[2];
-        a = 0xFF;
-        break;
-    case GFX_FORMAT_BIT_MONO:
-        if((*(uint8_t *)data >> bitoffset) & 0b1)
-        {
-            *(uint32_t *)rgba_out = 0xFFFFFFFFUL;
-        }
-        else
-        {
-            *(uint32_t *)rgba_out = 0x0;
-        }
-        return 0;
-    default:
-        return -EINVAL;
-    }
-
-    *(uint32_t *)rgba_out =
-        r | ((uint32_t)g << 8) | ((uint32_t)b << 16) | ((uint32_t)a << 24);
-
-    return 0;
-}
-
-static inline int
-gfx_convert_from_rgba(uint32_t *rgba,
-                      unsigned long to_format,
-                      uint8_t *to_data,
-                      size_t bitoffset)
-{
-    uint8_t *rgba_bytes = (uint8_t *)rgba;
-    uint32_t r = rgba_bytes[0];
-    uint32_t g = rgba_bytes[1];
-    uint32_t b = rgba_bytes[2];
-    uint32_t a = rgba_bytes[3];
-    size_t tmp_index;
-
-    switch(to_format)
-    {
-    case GFX_FORMAT_RGBA32:
-        *(uint32_t *)to_data = *(uint32_t *)rgba;
-        return 0;
-    case GFX_FORMAT_RBGA32:
-        *(uint32_t *)to_data = r | (b << 8) | (g << 16) | (a << 24);
-        return 0;
-    case GFX_FORMAT_BRGA32:
-        *(uint32_t *)to_data = b | (r << 8) | (g << 16) | (a << 24);
-        return 0;
-    case GFX_FORMAT_BGRA32:
-        *(uint32_t *)to_data = b | (g << 8) | (r << 16) | (a << 24);
-        return 0;
-    case GFX_FORMAT_GBRA32:
-        *(uint32_t *)to_data = g | (b << 8) | (r << 16) | (a << 24);
-        return 0;
-    case GFX_FORMAT_GRBA32:
-        *(uint32_t *)to_data = g | (r << 8) | (b << 16) | (a << 24);
-        return 0;
-    case GFX_FORMAT_RGB24:
-        to_data[0] = r;
-        to_data[1] = g;
-        to_data[2] = b;
-        return 0;
-    case GFX_FORMAT_RBG24:
-        to_data[0] = r;
-        to_data[1] = b;
-        to_data[2] = g;
-        return 0;
-    case GFX_FORMAT_GRB24:
-        to_data[0] = g;
-        to_data[1] = r;
-        to_data[2] = b;
-        return 0;
-    case GFX_FORMAT_GBR24:
-        to_data[0] = g;
-        to_data[1] = b;
-        to_data[2] = r;
-        return 0;
-    case GFX_FORMAT_BRG24:
-        to_data[0] = b;
-        to_data[1] = r;
-        to_data[2] = g;
-        return 0;
-    case GFX_FORMAT_BGR24:
-        to_data[0] = b;
-        to_data[1] = g;
-        to_data[2] = r;
-        return 0;
-    default:
-        break;
-    }
-
-    uint8_t avg = (r + g + b) / 3;
-    switch(to_format)
-    {
-    case GFX_FORMAT_BYTE_R1G1B1I1:
-        *(uint8_t *)to_data =
-            (r >= 0x80) | ((g >= 0x80) << 1) | ((b >= 0x80) << 2) |
-            ((avg >= 0x60 || r > 0xC0 || g > 0xC0 || b > 0xC0) << 3);
-        return 0;
-    case GFX_FORMAT_BYTE_R3G3B2:
-        *(uint8_t *)to_data = (((r >> 5) & 0b111) << 0) |
-                              (((g >> 5) & 0b111) << 3) |
-                              (((b >> 6) & 0b011) << 6);
-        return 0;
-    case GFX_FORMAT_VGA_ATTR:
-        *(uint8_t *)to_data = ((r >= 0x60) | ((g >= 0x60) << 1) |
-                               ((b >= 0x60) << 2) | ((avg >= 0x80) << 3))
-                              << 4;
-        return 0;
-    case GFX_FORMAT_MONO8:
-        *(uint8_t *)to_data = avg;
-        return 0;
-    case GFX_FORMAT_MONO16:
-        *(uint16_t *)to_data = ((uint16_t)avg) << 8;
-        return 0;
-    case GFX_FORMAT_MONO32:
-        *(uint32_t *)to_data = ((uint32_t)avg) << 24;
-        return 0;
-    case GFX_FORMAT_MONO64:
-        *(uint64_t *)to_data = ((uint64_t)avg) << 56;
-        return 0;
-    case GFX_FORMAT_VGA_CHAR:
-    case GFX_FORMAT_ASCII:
-        if(avg > 0x80)
-        {
-            *(uint8_t *)to_data = '#';
-        }
-        else
-        {
-            *(uint8_t *)to_data = ' ';
-        }
-        return 0;
-    case GFX_FORMAT_BIT_MONO:
-        if(avg > 0x80)
-        {
-            *(uint8_t *)to_data |= (1 << bitoffset);
-        }
-        else
-        {
-            *(uint8_t *)to_data &= ~(1 << bitoffset);
-        }
-        return 0;
-    default:
-        break;
-    }
-
-    return -EINVAL;
-}
-
 static inline int
 gfx_convert_pixel(unsigned long from_format,
                   void *from_data,
@@ -242,18 +15,25 @@ gfx_convert_pixel(unsigned long from_format,
                   void *to_data,
                   size_t to_bitoffset)
 {
+    int res;
+
     uint32_t rgba;
 
-    int res = gfx_convert_to_rgba(from_format,
-                                  from_data,
-                                  from_bitoffset,
-                                  (uint8_t *)&rgba);
+    res = gfx_convert_pixel_to_rgba(
+            from_format,
+            from_bitoffset,
+            from_data,
+            &rgba);
     if(res)
     {
         return res;
     }
 
-    res = gfx_convert_from_rgba(&rgba, to_format, to_data, to_bitoffset);
+    res = gfx_convert_pixel_from_rgba(
+            rgba,
+            to_format,
+            to_bitoffset,
+            to_data);
     if(res)
     {
         return res;

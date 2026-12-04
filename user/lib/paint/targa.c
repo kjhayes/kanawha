@@ -247,17 +247,15 @@ targa_copy_to_paint(
             free(unmapped_data);
             return NULL;
     }
-
-    // Not sure if this is correct KJH
-    unsigned long order = GFX_ORDER_ROW_MAJOR;
     
     struct gfx_layout layout = {
         .offset = 0,
         .width = tga->header.width,
         .height = tga->header.width,
-        .order = order,
         .format = format,
         .stride = stride,
+        .order = GFX_ORDER_ROW_MAJOR,
+        .linestride = tga->header.width * stride,
     };
 
     struct paint_image *img;

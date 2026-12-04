@@ -130,6 +130,7 @@ static struct fb_mode_info mode_info = {
                         .height = 200,
                         .offset = 0,
                         .stride = 1,
+                        .linestride = 320 * 1,
                     },
             },
         },

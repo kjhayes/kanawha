@@ -20,14 +20,17 @@ __always_inline
 static inline int
 paint_blit_pixel(
         unsigned long to_format,
+        uint8_t to_bitoffset,
         void *to_data,
         unsigned long from_format,
+        uint8_t from_bitoffset,
         void *from_data)
 {
     int res;
     uint32_t rgba;
-    res = paint_convert_pixel_to_rgba(
+    res = gfx_convert_pixel_to_rgba(
             from_format,
+            from_bitoffset,
             from_data,
             &rgba);
     if(res) {
@@ -40,9 +43,10 @@ paint_blit_pixel(
     //    return 0;
     //}
 
-    res = paint_convert_pixel_from_rgba(
+    res = gfx_convert_pixel_from_rgba(
             rgba,
             to_format,
+            to_bitoffset,
             to_data);
     if(res) {
         return res;
@@ -52,37 +56,48 @@ paint_blit_pixel(
 }
 
 __always_inline
-static inline void *
+static inline int
 paint_get_pixel_loc(
         void *buffer,
         const size_t buflen,
         const struct gfx_layout *layout,
         const unsigned long x,
-        const unsigned long y)
+        const unsigned long y,
+        void **ptr_out,
+        uint8_t *bitoffset_out)
 {
-    if(x >= layout->width || y >= layout->height) {
-        return NULL;
+    int res;
+    unsigned long offset;
+    unsigned long bitoffset;
+    res = gfx_layout_pixel_offset(
+            x,y,
+            layout,
+            &offset,
+            &bitoffset);
+    if(res) {
+        return res;
     }
 
-    unsigned long pixel_index;
-    switch(layout->order) {
-        case GFX_ORDER_ROW_MAJOR:
-            pixel_index = (x + (y * layout->width));
-            break;
-        case GFX_ORDER_COLUMN_MAJOR:
-            pixel_index = (y + (x * layout->height));
-            break;
-        default:
-            return NULL;
+    if(offset >= buflen) {
+        return -EINVAL;
     }
 
-    unsigned long offset = layout->offset + (pixel_index * layout->stride);
-    unsigned long pixel_len = paint_gfx_format_pixel_size(layout->format);
-    if(offset + pixel_len > buflen) {
-        return NULL;
+    // Bounds checking the full pixel
+    // unsigned long pixel_len = gfx_format_pixel_byte_size(layout->format);
+    // if(offset + pixel_len > buflen) {
+    //     return NULL;
+    // }
+
+    void *ptr = buffer + offset;
+
+    if(ptr_out) {
+        *ptr_out = ptr;
+    }
+    if(bitoffset_out) {
+        *bitoffset_out = bitoffset;
     }
 
-    return buffer + offset;
+    return 0;
 }
 
 __always_inline
@@ -90,6 +105,7 @@ static inline int
 paint_sample(
         void *to_pixel,
         const unsigned long to_pixel_format,
+        unsigned long to_bitoffset,
         void *from_buffer,
         const size_t from_buflen,
         const size_t from_offset_x,
@@ -104,19 +120,25 @@ paint_sample(
     int res;
 
     if(from_width == 1 && from_height == 1) {
-        void *from_pixel = paint_get_pixel_loc(
+        void *from_pixel;
+        uint8_t from_bitoffset;
+        res = paint_get_pixel_loc(
                 from_buffer,
                 from_buflen,
                 from_layout,
                 from_offset_x,
-                from_offset_y);
-        if(from_pixel == NULL) {
-            return -EINVAL;
+                from_offset_y,
+                &from_pixel,
+                &from_bitoffset);
+        if(res) {
+            return res;
         }
         return paint_blit_pixel(
                 to_pixel_format,
+                to_bitoffset,
                 to_pixel,
                 from_layout->format,
+                from_bitoffset,
                 from_pixel);
     }
 
@@ -125,20 +147,25 @@ paint_sample(
     for(size_t fyi = 0; fyi < from_height; fyi++) {
     for(size_t fxi = 0; fxi < from_width; fxi++) {
 
-        void *from_pixel =
-            paint_get_pixel_loc(
+        void *from_pixel;
+        uint8_t from_bitoffset;
+        res = paint_get_pixel_loc(
                 from_buffer,
                 from_buflen,
                 from_layout,
                 from_offset_x + fxi,
-                from_offset_y + fyi);
+                from_offset_y + fyi,
+                &from_pixel,
+                &from_bitoffset);
         if(from_pixel == NULL) {
             rgba_grid[fxi + (fyi * from_width)] = 0;
         } else {
             res = paint_blit_pixel(
                     GFX_FORMAT_RGBA32,
+                    0,
                     &rgba_grid[fxi + (fyi * from_width)],
                     from_layout->format,
+                    from_bitoffset,
                     from_pixel);
             if(res) {
                 return res;
@@ -256,8 +283,10 @@ paint_sample(
 
     return paint_blit_pixel(
             to_pixel_format,
+            to_bitoffset,
             to_pixel,
             GFX_FORMAT_RGBA32,
+            0,
             &final_rgba);
 }
 
@@ -282,6 +311,8 @@ paint_raw_blit_with_transform(
         const int(*xform)(void *pix, unsigned long format, void *state)
         )
 {
+    int res;
+
     double prop_w = ((double)1.0 / to_width);
     double prop_h = ((double)1.0 / to_height);
 
@@ -316,13 +347,16 @@ paint_raw_blit_with_transform(
     for(size_t tyi = 0; tyi < to_height_clipped; tyi++) {
     for(size_t txi = 0; txi < to_width_clipped; txi++) {
 
-        void *to_data =
-            paint_get_pixel_loc(
+        void *to_data;
+        uint8_t to_bitoffset;
+        res = paint_get_pixel_loc(
                 to,
                 to_len,
                 to_layout,
                 to_offset_x + txi,
-                to_offset_y + tyi);
+                to_offset_y + tyi,
+                &to_data,
+                &to_bitoffset);
         if(to_data == NULL) {
             continue;
         }
@@ -350,6 +384,7 @@ paint_raw_blit_with_transform(
         paint_sample(
                 to_data,
                 to_layout->format,
+                to_bitoffset,
                 from,
                 from_len,
                 from_offset_x + fxi,
@@ -422,6 +457,7 @@ paint_raw_fill_pixel(
         .width = 1,
         .height = 1,
         .stride = 0,
+        .linestride = 0,
         .format = format,
         .offset = 0,
     };

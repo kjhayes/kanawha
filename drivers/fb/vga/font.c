@@ -81,6 +81,7 @@ vga_load_font(struct vga_dev *vga,
         .width = 8,
         .height = 8,
         .stride = 1,
+        .linestride = 8,
         .offset = 0,
     };
 

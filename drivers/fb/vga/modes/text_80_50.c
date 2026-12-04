@@ -135,6 +135,7 @@ static struct fb_mode_info mode_info = {
                         .height = 50,
                         .offset = 0,
                         .stride = 2,
+                        .linestride = 80*2,
                     },
             },
             {
@@ -146,6 +147,7 @@ static struct fb_mode_info mode_info = {
                         .height = 50,
                         .offset = 1,
                         .stride = 2,
+                        .linestride = 80*2,
                     },
             },
         },

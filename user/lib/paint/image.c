@@ -2,6 +2,7 @@
 #include <paint/image.h>
 #include <paint/canvas.h>
 #include <paint/matte.h>
+#include <paint/sizing.h>
 #include <kanawha/gfx.h>
 #include <stdlib.h>
 #include <errno.h>
@@ -69,8 +70,7 @@ paint_image_create_layered(
     unsigned long buflen = 0;
     for(unsigned long i = 0; i < layer_count; i++) {
         struct gfx_layout *layout = &layer_layouts[i];
-        unsigned long pixels = layout->height * layout->width;
-        unsigned long req_buflen = layout->offset + (pixels * layout->stride);
+        unsigned long req_buflen = paint_gfx_layout_min_buflen(layout);
         if(req_buflen > buflen) {
             buflen = req_buflen;
         }
