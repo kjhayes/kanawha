@@ -90,7 +90,7 @@ input_thread(void *_src)
         handle_input_event(src, &evt);
     }
 
-    INFO("input_thread shutting down!\n");
+    // INFO("input_thread shutting down!\n");
     close(input_file);
     return 0;
 }
@@ -157,7 +157,7 @@ static int
 add_input_callback(
         const char *path)
 {
-    INFO("adding input: %s\n", path);
+    // INFO("adding input: %s\n", path);
     add_input(path);
     return 0;
 }
