@@ -1,3 +1,3 @@
 
-obj-$(CONFIG_USB_HID) += hid.o
+obj-$(CONFIG_USB_HID) += boot_hid.o
 

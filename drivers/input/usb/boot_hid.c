@@ -559,4 +559,4 @@ usb_hid_driver_register(void)
 }
 declare_init_desc(device,
                   usb_hid_driver_register,
-                  "Registering USB HID Driver");
+                  "Registering USB Boot HID Driver");
