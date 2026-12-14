@@ -21,14 +21,14 @@
 
 #define LENS_INPUT_MSGBUF_SLOTS 0x80
 #define LENS_SERVER_MSGBUF_SLOTS 0x80
-#define LENS_WINDOW_MSGBUF_SLOTS 0x80
+#define LENS_CLIENT_MSGBUF_SLOTS 0x80
 
 #define LENS_CONN_CTRL_BUFFER_INDEX (0)
 #define LENS_CONN_MODE_BUFFER_INDEX (1)
 #define LENS_CONN_FRAME_BUFFER_INDEX (2)
 #define LENS_CONN_INPUT_BUFFER_INDEX (3)
 #define LENS_CONN_SERVER_MAILBOX_BUFFER_INDEX (4)
-#define LENS_CONN_WINDOW_MAILBOX_BUFFER_INDEX (5)
+#define LENS_CONN_CLIENT_MAILBOX_BUFFER_INDEX (5)
 
 struct lens_ctrl {
     volatile enum {
@@ -48,7 +48,14 @@ _Static_assert(sizeof(struct lens_mode) < LENS_MAX_MODEBUFFER_LENGTH,
 
 extern struct sock_socket *lens_socket;
 
-struct lens_conn {
+struct lens_conn
+{
+    enum {
+        LENS_CONN_TYPE_INVALID = 0,
+        LENS_CONN_TYPE_SERVER,
+        LENS_CONN_TYPE_CLIENT,
+    } type;
+
     struct sock_conn *conn;
 
     struct sock_buffer *ctrl_buffer;
@@ -63,7 +70,7 @@ struct lens_conn {
     struct sock_msgbuf *input_buffer;
 
     struct sock_msgbuf *server_mailbox;
-    struct sock_msgbuf *window_mailbox;
+    struct sock_msgbuf *client_mailbox;
 };
 
 static inline struct lens_conn *
@@ -75,6 +82,7 @@ lens_conn_alloc(void)
         return NULL;
     }
     memset(conn, 0, sizeof(*conn));
+    conn->type = LENS_CONN_TYPE_INVALID;
     return conn;
 }
 
@@ -271,9 +279,9 @@ lens_conn_unload_mailboxes(
         sock_close_msgbuf(conn->server_mailbox);
         conn->server_mailbox = NULL;
     }
-    if(conn->window_mailbox != NULL) {
-        sock_close_msgbuf(conn->window_mailbox);
-        conn->window_mailbox = NULL;
+    if(conn->client_mailbox != NULL) {
+        sock_close_msgbuf(conn->client_mailbox);
+        conn->client_mailbox = NULL;
     }
     return 0;
 }
@@ -281,7 +289,7 @@ static inline int
 lens_conn_load_mailboxes(
         struct lens_conn *conn)
 {
-    if(conn->server_mailbox != NULL || conn->window_mailbox != NULL)
+    if(conn->server_mailbox != NULL || conn->client_mailbox != NULL)
     {
         lens_conn_unload_mailboxes(conn);
     }
@@ -294,12 +302,12 @@ lens_conn_load_mailboxes(
     if(conn->server_mailbox == NULL) {
         return -ENOMEM;
     }
-    conn->window_mailbox =
+    conn->client_mailbox =
         sock_open_msgbuf(
                 conn->conn,
-                LENS_CONN_WINDOW_MAILBOX_BUFFER_INDEX,
+                LENS_CONN_CLIENT_MAILBOX_BUFFER_INDEX,
                 sizeof(struct input_event));
-    if(conn->window_mailbox == NULL) {
+    if(conn->client_mailbox == NULL) {
         sock_close_msgbuf(conn->server_mailbox);
         conn->server_mailbox = NULL;
         return -ENOMEM;
@@ -374,7 +382,7 @@ lens_conn_load_config(
     }
 
     conn->server_mailbox = NULL;
-    conn->window_mailbox = NULL;
+    conn->client_mailbox = NULL;
     res = lens_conn_load_mailboxes(conn);
     if(res) {
         lens_conn_unload_input_buffer(conn);
@@ -432,6 +440,7 @@ lens_conn_accept(void)
         sock_close_conn(sock_conn);
         return NULL;
     }
+    conn->type = LENS_CONN_TYPE_SERVER;
     conn->conn = sock_conn;
 
     res = sock_configure_buffer(
@@ -488,9 +497,9 @@ lens_conn_accept(void)
 
     res = sock_configure_msgbuf(
             conn->conn,
-            LENS_CONN_WINDOW_MAILBOX_BUFFER_INDEX,
+            LENS_CONN_CLIENT_MAILBOX_BUFFER_INDEX,
             sizeof(lens_notify_t),
-            LENS_WINDOW_MSGBUF_SLOTS);
+            LENS_CLIENT_MSGBUF_SLOTS);
     if(res) {
         sock_close_conn(conn->conn);
         lens_conn_free(conn);
@@ -531,6 +540,7 @@ lens_conn_connect(void)
         sock_close_conn(sock_conn);
         return NULL;
     }
+    conn->type = LENS_CONN_TYPE_CLIENT;
     conn->conn = sock_conn;
 
     res = lens_conn_load_config(conn);
@@ -689,5 +699,134 @@ lens_conn_try_recv_input(
             msgbuf,
             evt,
             sizeof(*evt));
+}
+
+// Notifications
+static int
+_lens_conn_notify(
+        struct lens_conn *conn,
+        lens_notify_t notif,
+        int blocking)
+{
+    int res;
+
+    struct sock_msgbuf *send_buf = NULL;
+    switch(conn->type)
+    {
+        case LENS_CONN_TYPE_SERVER:
+            send_buf = conn->client_mailbox;
+            break;
+
+        case LENS_CONN_TYPE_CLIENT:
+            send_buf = conn->server_mailbox;
+            break;
+
+        case LENS_CONN_TYPE_INVALID:
+        default:
+            return -EINVAL;
+    }
+
+    if(send_buf == NULL) {
+        return -EINVAL;
+    }
+
+    if(blocking) {
+        res = sock_msgbuf_send(
+                send_buf,
+                &notif,
+                sizeof(notif));
+        if(res) {
+            return res;
+        }
+    } else {
+        res = sock_msgbuf_try_send(
+                send_buf,
+                &notif,
+                sizeof(notif));
+        if(res) {
+            return res;
+        }
+    }
+
+    return 0;
+}
+
+int
+lens_conn_notify(
+        struct lens_conn *conn,
+        lens_notify_t notif)
+{
+    return _lens_conn_notify(conn,notif,1);
+}
+int
+lens_conn_try_notify(
+        struct lens_conn *conn,
+        lens_notify_t notif)
+{
+    return _lens_conn_notify(conn,notif,0);
+}
+
+static int
+_lens_conn_recv_notif(
+        struct lens_conn *conn,
+        lens_notify_t *notif,
+        int blocking)
+{
+    int res;
+
+    struct sock_msgbuf *recv_buf = NULL;
+    switch(conn->type)
+    {
+        case LENS_CONN_TYPE_SERVER:
+            recv_buf = conn->server_mailbox;
+            break;
+
+        case LENS_CONN_TYPE_CLIENT:
+            recv_buf = conn->client_mailbox;
+            break;
+
+        case LENS_CONN_TYPE_INVALID:
+        default:
+            return -EINVAL;
+    }
+
+    if(recv_buf == NULL) {
+        return -EINVAL;
+    }
+
+    if(blocking) {
+        res = sock_msgbuf_recv(
+                recv_buf,
+                &notif,
+                sizeof(notif));
+        if(res) {
+            return res;
+        }
+    } else {
+        res = sock_msgbuf_try_recv(
+                recv_buf,
+                &notif,
+                sizeof(notif));
+        if(res) {
+            return res;
+        }
+    }
+
+    return 0;
+}
+
+int
+lens_conn_wait_for_notif(
+        struct lens_conn *conn,
+        lens_notify_t *notif)
+{
+    return _lens_conn_recv_notif(conn,notif,1);
+}
+int
+lens_conn_poll_for_notif(
+        struct lens_conn *conn,
+        lens_notify_t *notif)
+{
+    return _lens_conn_recv_notif(conn,notif,0);
 }
 

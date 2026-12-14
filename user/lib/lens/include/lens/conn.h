@@ -59,8 +59,25 @@ lens_conn_try_recv_input(
 
 typedef enum {
 
-    LENS_NOTIFY_FLUSH,
+    LENS_NOTIFY_RELOAD_MATTE,
 
 } lens_notify_t;
+
+int
+lens_conn_notify(
+        struct lens_conn *conn,
+        lens_notify_t notif);
+int
+lens_conn_try_notify(
+        struct lens_conn *conn,
+        lens_notify_t notif);
+int
+lens_conn_wait_for_notif(
+        struct lens_conn *conn,
+        lens_notify_t *notif);
+int
+lens_conn_poll_for_notif(
+        struct lens_conn *conn,
+        lens_notify_t *notif);
 
 #endif

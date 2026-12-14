@@ -52,6 +52,59 @@ lens_close_client(
     return 0;
 }
 
+static int
+_lens_client_handle_notif(
+        struct lens_client *client,
+        lens_notify_t notif)
+{
+    switch(notif) {
+        case LENS_NOTIFY_RELOAD_MATTE:
+            return lens_conn_reload_matte(client->conn);
+        default:
+            return -EINVAL;
+    }
+}
+
+int
+lens_client_poll(
+        struct lens_client *client)
+{
+    int res;
+    lens_notify_t notif;
+
+    res = lens_conn_poll_for_notif(
+            client->conn,
+            &notif);
+    if(res) {
+        if(res == -EWOULDBLOCK) {
+            return 0;
+        }
+        return res;
+    }
+
+    return _lens_client_handle_notif(
+            client,
+            notif);
+}
+int
+lens_client_wait(
+        struct lens_client *client)
+{
+    int res;
+    lens_notify_t notif;
+
+    res = lens_conn_wait_for_notif(
+            client->conn,
+            &notif);
+    if(res) {
+        return res;
+    }
+
+    return _lens_client_handle_notif(
+            client,
+            notif);
+}
+
 struct paint_matte *
 lens_client_matte(
         struct lens_client *client)

@@ -18,8 +18,8 @@ int lensd_verbose = 1;
 static const char *fb_dev_path = "/dev/fb/";
 static const char *input_dev_path = "/dev/input/";
 
-#define DEFAULT_WIDTH 400
-#define DEFAULT_HEIGHT 400
+#define DEFAULT_WIDTH 20
+#define DEFAULT_HEIGHT 20
 static struct gfx_layout default_layers[] = {
     {
         .order = GFX_ORDER_ROW_MAJOR,

@@ -15,6 +15,13 @@ int
 lens_close_client(
         struct lens_client *client);
 
+int
+lens_client_poll(
+        struct lens_client *client);
+int
+lens_client_wait(
+        struct lens_client *client);
+
 struct paint_matte *
 lens_client_matte(
         struct lens_client *client);
